@@ -30,6 +30,13 @@ class MarkwonService(context: Context, recipeTimerParser: RecipeTimerParser) : M
 		markwon.setMarkdown(textView, markdown)
 	}
 
+	override fun renderSync(markdown: String, textView: TextView) {
+		// Bypasses the builder's PrecomputedTextSetterCompat: parses/renders through the normal
+		// Markwon pipeline (so spans/plugins like TimerSpan still apply), but assigns the result
+		// directly instead of handing it to the async text setter.
+		textView.text = markwon.toMarkdown(markdown)
+	}
+
 	override fun createEditor(): MarkwonEditor {
 		return MarkwonEditor.create(markwon)
 	}

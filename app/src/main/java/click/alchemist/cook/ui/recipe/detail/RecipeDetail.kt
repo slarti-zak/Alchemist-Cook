@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,7 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +45,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -50,8 +56,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import click.alchemist.cook.R
@@ -78,6 +84,7 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
+import kotlin.math.roundToInt
 
 
 @Composable
@@ -139,6 +146,9 @@ fun RecipeDetail(
 
 const val RECIPE_IMAGE_FULL_HEIGHT = 200
 
+/** How much slower the header image scrolls relative to the collapse itself, `1f` = no parallax. */
+private const val IMAGE_PARALLAX_MULTIPLIER = 0.5f
+
 @Composable
 private fun RecipeDetailContent(
 	recipe: Recipe?,
@@ -169,7 +179,45 @@ private fun RecipeDetailContent(
 	val sharedLibraries by sharedLibrariesData.collectAsState(emptyList())
 	val recipeImage by recipeImageData.collectAsState(null)
 	var hasPositioned by remember { mutableStateOf(false) }
+
+	// Two-stage, `enterAlways`-style collapse (the app bar's own scroll flag in the old widget,
+	// not `exitUntilCollapsed`): collapsing, the app bar gives up its scroll budget first and only
+	// then does the header image start collapsing; expanding, the app bar claims scroll and comes
+	// back immediately - regardless of where the content is scrolled to - before the image gets a
+	// chance to re-expand. We let Material3's own TopAppBarScrollBehavior own the app bar's
+	// height/visibility (that's what it's designed for; its heightOffsetLimit is derived from the
+	// app bar's own height, not RECIPE_IMAGE_FULL_HEIGHT, so it can't be reused for the image
+	// directly) and drive the image with our own bounded offset. `enterAlwaysScrollBehavior`
+	// claims scroll in *both* directions from within onPreScroll, so attaching it as the outer
+	// connection (on the Scaffold) and the image's as an inner one (further in, on the content
+	// below) gives the app bar first refusal both ways: it collapses before the image, and - since
+	// it doesn't wait for onPostScroll bubbling like exitUntilCollapsed would - it also reappears
+	// before the image on the way back.
 	val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+	val imageHeightPx = with(LocalDensity.current) { RECIPE_IMAGE_FULL_HEIGHT.dp.toPx() }
+	var imageOffsetPx by remember { mutableFloatStateOf(0f) }
+	val headerNestedScrollConnection = remember(imageHeightPx) {
+		object : NestedScrollConnection {
+			// Scrolling up (finger moves up, content moves up): collapse the header before the
+			// scrolling content gets to consume any of it, matching the `scroll` flag behaviour.
+			override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+				if (available.y >= 0f) return Offset.Zero
+				val previous = imageOffsetPx
+				imageOffsetPx = (imageOffsetPx + available.y).coerceIn(-imageHeightPx, 0f)
+				return Offset(0f, imageOffsetPx - previous)
+			}
+
+			// Scrolling down past what the content itself could consume (i.e. the content is
+			// already at its top): re-expand the header with the leftover delta, matching
+			// `exitUntilCollapsed`.
+			override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+				if (available.y <= 0f) return Offset.Zero
+				val previous = imageOffsetPx
+				imageOffsetPx = (imageOffsetPx + available.y).coerceIn(-imageHeightPx, 0f)
+				return Offset(0f, imageOffsetPx - previous)
+			}
+		}
+	}
 
 	Scaffold(
 		topBar = {
@@ -218,21 +266,34 @@ private fun RecipeDetailContent(
 		modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
 	)
 	{ paddingValues ->
-		BoxWithConstraints(Modifier.padding(paddingValues)) {
+		BoxWithConstraints(
+			Modifier
+				.padding(paddingValues)
+				.nestedScroll(headerNestedScrollConnection)
+		) {
 			if (recipe == null) {
 				CircularProgressIndicator(Modifier.align(Alignment.Center))
 				return@BoxWithConstraints
 			}
 
 			with(LocalDensity.current) {
-				val height by animateDpAsState(
-					targetValue = max(0.dp, RECIPE_IMAGE_FULL_HEIGHT.dp + (scrollBehavior.state.contentOffset.toDp())),
-					label = "Collapsing Image"
-				)
+				val height = RECIPE_IMAGE_FULL_HEIGHT.dp + imageOffsetPx.toDp()
+				// `layout_collapseMode="parallax"`: the visible window shrinks at the full collapse
+				// rate (and clips), but the image itself only translates at a fraction of that rate,
+				// so it lags behind and is progressively cropped at the trailing edge - it never gets
+				// squashed/re-scaled, it just scrolls past slower than the rest of the UI.
+				//
+				// The image below uses `requiredHeight`, not `height`: a plain `.height()` still gets
+				// coerced down to whatever (smaller) constraints this shrinking Box hands its child,
+				// which was quietly squashing the image toward nothing as it collapsed - showing
+				// Coil's transparent placeholder (the surface's white showing through) instead of a
+				// cropped photo. `requiredHeight` keeps it at its true size regardless of the parent's
+				// constraints, so there's always a full image for clipToBounds() to crop.
 				Box(
 					modifier = Modifier
 						.fillMaxWidth()
 						.height(height)
+						.clipToBounds()
 				) {
 					with(sharedTransitionScope) {
 						val recipeImageModifier = if (hasPositioned) {
@@ -248,8 +309,8 @@ private fun RecipeDetailContent(
 							contentScale = ContentScale.Crop,
 							modifier = Modifier
 								.fillMaxWidth()
-								.height(RECIPE_IMAGE_FULL_HEIGHT.dp)
-								.align(Alignment.Center)
+								.requiredHeight(RECIPE_IMAGE_FULL_HEIGHT.dp)
+								.offset { IntOffset(0, (imageOffsetPx * IMAGE_PARALLAX_MULTIPLIER).roundToInt()) }
 								.then(recipeImageModifier)
 						)
 					}

@@ -436,13 +436,19 @@ private fun RecipeEditExtendedInstructions(
 	onDelete: ((RecipeGraphNodeModel) -> Unit),
 	markdownService: MarkdownService? = null
 ) {
-	Column(modifier = Modifier.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+	// The Button and the list are siblings in this Column, so the list must only claim the space
+	// left over *after* the Button (`weight(1f)`), not the full page height (`fillMaxSize()`) - a
+	// Column doesn't shrink an unweighted sibling's constraints to make room for the next one, so a
+	// `fillMaxSize()` list here would measure as tall as the whole page on top of the Button's own
+	// height, overflow the Column's actual (bounded) height by exactly the Button's height, and get
+	// silently clipped at the bottom - the last item(s) become impossible to scroll to.
+	Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
 		Button(onClick = { onEdit.invoke(null) }) {
 			Text(text = stringResource(id = R.string.recipe_edit_extended_instruction_add))
 		}
 		RecipeExtendedInstructions(
 			graphModel = graphModel,
-			modifier = Modifier.fillMaxSize(),
+			modifier = Modifier.weight(1f),
 			onClick = onEdit,
 			onSwipeDelete = onDelete,
 			markdownService = markdownService

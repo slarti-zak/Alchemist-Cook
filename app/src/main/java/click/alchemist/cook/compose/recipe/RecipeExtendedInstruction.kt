@@ -197,7 +197,10 @@ private fun RecipeExtendedInstructionCard(
 					if (markdownService == null) {
 						textView.text = node.node.text
 					} else {
-						markdownService.render(node.node.text, textView)
+						// Synchronous: this item lives in a LazyColumn, and the async setter used by
+						// render() would resize the view after the list already measured/laid it out -
+						// see MarkdownService.renderSync.
+						markdownService.renderSync(node.node.text, textView)
 					}
 				}
 
