@@ -11,23 +11,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import click.alchemist.cook.compose.RecipeText
-import click.alchemist.cook.service.markdown.MarkdownService
+import click.alchemist.cook.compose.RecipeMarkdown
 
 @Composable
-fun RecipeDetailInstruction(instructions: String, modifier: Modifier = Modifier, markdownService: MarkdownService? = null, sp: TextUnit = MaterialTheme.typography.bodyLarge.fontSize) {
+fun RecipeDetailInstruction(instructions: String, modifier: Modifier = Modifier, sp: TextUnit = MaterialTheme.typography.bodyLarge.fontSize) {
 	Column(
 		modifier = modifier.then(
 			Modifier.verticalScroll(rememberScrollState())
 		),
 		verticalArrangement = Arrangement.Top
 	) {
-		RecipeText(
-			"&nbsp;\n$instructions\n\n&nbsp;",
+		RecipeMarkdown(
+			instructions,
 			Modifier
 				.fillMaxWidth()
-				.padding(horizontal = 16.dp),
-			markdownService,
+				.padding(horizontal = 16.dp, vertical = 16.dp),
 			sp
 		)
 	}

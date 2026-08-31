@@ -19,7 +19,6 @@ import androidx.compose.ui.window.DialogProperties
 import click.alchemist.cook.R
 import click.alchemist.cook.compose.recipe.RecipeExtendedInstruction
 import click.alchemist.cook.model.RecipeGraphNode
-import click.alchemist.cook.service.markdown.MarkdownService
 import click.alchemist.cook.viewmodel.RecipeGraphNodeModel
 
 
@@ -27,8 +26,7 @@ import click.alchemist.cook.viewmodel.RecipeGraphNodeModel
 fun AddExtendedInstructionDependencyDialog(
 	dependentNodes: List<RecipeGraphNodeModel>,
 	onDismiss: () -> Unit,
-	onSelected: (RecipeGraphNodeModel) -> Unit = {},
-	markdownService: MarkdownService? = null
+	onSelected: (RecipeGraphNodeModel) -> Unit = {}
 ) {
 	AlertDialog(
 		onDismissRequest = onDismiss,
@@ -44,7 +42,7 @@ fun AddExtendedInstructionDependencyDialog(
 				}
 				LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(8.dp)) {
 					items(dependentNodes, key = { it.node.id }) { node ->
-						RecipeExtendedInstruction(node = node, onClick = { onSelected(it) }, markdownService = markdownService)
+						RecipeExtendedInstruction(node = node, onClick = { onSelected(it) })
 					}
 				}
 			}

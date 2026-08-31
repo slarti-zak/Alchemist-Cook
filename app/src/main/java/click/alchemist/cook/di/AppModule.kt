@@ -3,8 +3,6 @@ package click.alchemist.cook.di
 import android.content.Context
 import click.alchemist.cook.service.background.BackgroundService
 import click.alchemist.cook.service.background.WorkManagerBackgroundService
-import click.alchemist.cook.service.markdown.MarkdownService
-import click.alchemist.cook.service.markdown.MarkwonService
 import click.alchemist.cook.service.recipe.AlarmManagerTimerService
 import click.alchemist.cook.service.recipe.RecipeTimerParser
 import click.alchemist.cook.service.recipe.RegexRecipeTimerParser
@@ -62,7 +60,6 @@ fun createModule(context: Context): Module {
 		single { TimerRepository(get()) }
 
 		// Services
-		single<MarkdownService> { MarkwonService(context, get()) }
 		single<RecipeTimerParser> { RegexRecipeTimerParser() }
 		single<TimerService> { AlarmManagerTimerService(context, get(), get()) }
 		single<BackgroundService> { WorkManagerBackgroundService(context) }

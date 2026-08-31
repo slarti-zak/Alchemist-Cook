@@ -6,16 +6,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import click.alchemist.cook.compose.recipe.RecipeExtendedInstructions
-import click.alchemist.cook.service.markdown.MarkdownService
 import click.alchemist.cook.viewmodel.RecipeGraphModel
 
 
 @Composable
-fun RecipeDetailExtendedInstruction(graph: RecipeGraphModel, markdownService: MarkdownService? = null) {
+fun RecipeDetailExtendedInstruction(graph: RecipeGraphModel) {
 	RecipeExtendedInstructions(
 		graph,
 		Modifier.fillMaxSize(),
-		contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, 100.dp),
-		markdownService = markdownService
+		contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, 100.dp)
 	)
 }

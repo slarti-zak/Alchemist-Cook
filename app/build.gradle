@@ -8,7 +8,7 @@ plugins {
     id 'com.google.android.libraries.mapsplatform.secrets-gradle-plugin'
 
     // https://github.com/ben-manes/gradle-versions-plugin
-    id "io.github.ben-manes.versions" version "0.59.0"
+    id "io.github.ben-manes.versions" version "0.61.0"
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
@@ -106,7 +106,6 @@ tasks.withType(KotlinCompile).configureEach {
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     implementation 'androidx.core:core-ktx:1.19.0'
-    implementation 'androidx.legacy:legacy-support-v4:1.0.0'
     implementation 'androidx.preference:preference-ktx:1.2.1'
     implementation 'androidx.work:work-runtime:2.11.2'
 
@@ -120,14 +119,14 @@ dependencies {
 
     implementation 'androidx.compose.material3:material3-android:1.4.0'
 
-    implementation "androidx.navigation:navigation-compose:2.9.8"
+    implementation "androidx.navigation:navigation-compose:2.10.0"
 
     implementation 'androidx.activity:activity-compose:1.13.0'
     implementation 'androidx.lifecycle:lifecycle-extensions:2.2.0'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0'
 
     // WebDAV sync
-    implementation 'com.squareup.okhttp3:okhttp:5.4.0'
+    implementation 'com.squareup.okhttp3:okhttp:5.5.0'
 
     // Local-folder libraries (Storage Access Framework)
     implementation 'androidx.documentfile:documentfile:1.1.0'
@@ -141,12 +140,9 @@ dependencies {
     implementation "androidx.room:room-ktx:$room_version"
     ksp "androidx.room:room-compiler:$room_version"
 
-    // Recipe/state file (de)serialization
-    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.22.1'
-
-    implementation 'io.noties.markwon:core:4.6.2'
-    implementation 'io.noties.markwon:editor:4.6.2'
-    implementation 'io.noties.markwon:simple-ext:4.6.2'
+    // Markdown rendering (recipe instructions) - https://github.com/mikepenz/multiplatform-markdown-renderer
+    implementation 'com.mikepenz:multiplatform-markdown-renderer:0.45.0'
+    implementation 'com.mikepenz:multiplatform-markdown-renderer-m3:0.45.0'
 
     // https://github.com/Calvin-LL/Reorderable/
     implementation 'sh.calvin.reorderable:reorderable:3.1.0'
@@ -157,10 +153,9 @@ dependencies {
     implementation "io.insert-koin:koin-androidx-compose:$koin_version"
     implementation "io.insert-koin:koin-androidx-workmanager:$koin_version"
 
-    implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.22.1'
-
-    // https://github.com/google/accompanist
-    implementation 'com.google.accompanist:accompanist-pager:0.36.0'
+    // Recipe/state file (de)serialization
+    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.22.2'
+    implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.22.2'
 
     // https://github.com/coil-kt/coil
     implementation 'io.coil-kt:coil-compose:2.7.0'
@@ -173,7 +168,7 @@ dependencies {
 //    implementation 'com.vladsch.flexmark:flexmark-html-parser:0.50.50'
 
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'com.squareup.okhttp3:mockwebserver:5.4.0'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.0'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0'
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.7.0'

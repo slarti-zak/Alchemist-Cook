@@ -13,9 +13,7 @@ class RegexRecipeTimerParser : RecipeTimerParser {
 	private val regexNoParenthesis = Regex("""^([^()]+)-([\d:]+)$""")
 
 	override fun parse(recipe: Recipe): List<Timer> {
-		val matches = regex.findAll(recipe.content)
-
-		return matches.map(this::createTimerFromMatch).distinctBy { it.name }.toList()
+		return findAll(recipe.content).map { it.timer }.distinctBy { it.name }
 	}
 
 	override fun parseSingle(text: CharSequence, expectParenthesis: Boolean): Timer {
@@ -23,6 +21,10 @@ class RegexRecipeTimerParser : RecipeTimerParser {
 		val match = regexToUse.find(text) ?: return Timer("", DbDuration.ZERO)
 
 		return createTimerFromMatch(match)
+	}
+
+	override fun findAll(text: CharSequence): List<TimerOccurrence> {
+		return regex.findAll(text).map { TimerOccurrence(it.range, createTimerFromMatch(it)) }.toList()
 	}
 
 	private fun createTimerFromMatch(match: MatchResult): Timer {

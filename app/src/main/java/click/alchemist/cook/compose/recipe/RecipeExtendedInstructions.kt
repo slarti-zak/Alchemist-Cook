@@ -11,7 +11,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import click.alchemist.cook.compose.AppTheme
 import click.alchemist.cook.compose.previewExtendedInstruction
-import click.alchemist.cook.service.markdown.MarkdownService
 import click.alchemist.cook.viewmodel.RecipeGraphModel
 import click.alchemist.cook.viewmodel.RecipeGraphNodeModel
 
@@ -25,8 +24,7 @@ fun RecipeExtendedInstructions(
     onSwipeDelete: ((RecipeGraphNodeModel) -> Unit)? = null,
     onFinished: ((RecipeGraphNodeModel) -> Unit) = {},
     onTimerToggle: ((RecipeGraphNodeModel) -> Unit) = {},
-    onAddMinute: ((RecipeGraphNodeModel) -> Unit) = {},
-    markdownService: MarkdownService? = null
+    onAddMinute: ((RecipeGraphNodeModel) -> Unit) = {}
 ) {
     LazyColumn(
         modifier,
@@ -40,8 +38,7 @@ fun RecipeExtendedInstructions(
                     onSwipeDelete = onSwipeDelete,
                     onFinished = onFinished,
                     onTimerToggle = onTimerToggle,
-                    onAddMinute = onAddMinute,
-                    markdownService = markdownService
+                    onAddMinute = onAddMinute
                 )
             }
         })

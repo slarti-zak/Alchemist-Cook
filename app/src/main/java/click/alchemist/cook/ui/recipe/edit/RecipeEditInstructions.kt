@@ -1,10 +1,5 @@
 package click.alchemist.cook.ui.recipe.edit
 
-import android.view.ActionMode
-import android.view.Menu
-import android.view.MenuItem
-import android.view.View
-import android.widget.EditText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -22,8 +18,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import click.alchemist.cook.R
@@ -32,55 +30,44 @@ import click.alchemist.cook.compose.DurationPickerDialog
 import click.alchemist.cook.compose.MarkdownEditText
 import click.alchemist.cook.compose.SimpleTextField
 import click.alchemist.cook.extension.humanReadable
-import click.alchemist.cook.service.markdown.MarkdownService
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 
 @Composable
-fun RecipeEditInstructions(instructions: String, onTextChanged: (String) -> Unit = {}, markdownService: MarkdownService? = null) {
+fun RecipeEditInstructions(instructions: String, onTextChanged: (String) -> Unit = {}) {
+    // Kept locally (rather than just forwarding `instructions` straight into the text field) so
+    // the current selection is available when "add timer" is tapped - see MarkdownEditText's
+    // TextFieldValue overload. Re-synced whenever `instructions` changes for reasons other than
+    // our own onValueChange below (e.g. loading different instructions), same as that overload's
+    // plain-String one does internally.
+    var value by remember { mutableStateOf(TextFieldValue(instructions)) }
+    if (value.text != instructions) {
+        value = TextFieldValue(instructions)
+    }
+
     var timerDialogOpen by remember { mutableStateOf<EditData?>(null) }
-    val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
 
     MarkdownEditText(
-        instructions,
-        onTextChanged,
+        value,
+        onValueChange = {
+            value = it
+            onTextChanged(it.text)
+        },
         Modifier
             .fillMaxWidth()
             .padding(8.dp),
-        markdownService,
-        factoryModifier = { editText ->
-            val timerMenuId = View.generateViewId()
-            val value = object : ActionMode.Callback {
-                override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean = true
-
-                override fun onPrepareActionMode(mode: ActionMode?, menu: Menu?): Boolean {
-                    if (menu != null && menu.findItem(timerMenuId) == null) {
-                        menu.add(0, timerMenuId, 0, R.string.dialog_add_timer_context_action)
-                        return true
-                    }
-                    return false
-                }
-
-                override fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean {
-                    if (item?.itemId == timerMenuId) {
-                        val start = editText.selectionStart
-                        val end = editText.selectionEnd
-                        val initialText = editText.editableText.subSequence(start, end)
-                        timerDialogOpen = EditData(editText, start, end, initialText.toString())
-                        return true
-                    }
-                    return false
-                }
-
-                override fun onDestroyActionMode(mode: ActionMode?) = Unit
+        trailingIcon = {
+            IconButton(onClick = {
+                val selection = value.selection
+                val initialText = value.text.substring(selection.min, selection.max)
+                timerDialogOpen = EditData(selection, initialText)
+            }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_timer_sand_empty),
+                    contentDescription = stringResource(R.string.dialog_add_timer_context_action)
+                )
             }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                editText.customInsertionActionModeCallback = value
-            }
-            editText.customSelectionActionModeCallback = value
-
-            editText.setTextColor(textColor)
         }
     )
 
@@ -92,8 +79,10 @@ fun RecipeEditInstructions(instructions: String, onTextChanged: (String) -> Unit
                     "((${title.trim()}-$hours:$minutes:$seconds))"
                 }
 
-                val newInstructions = timerDialogData.editText.editableText.replace(timerDialogData.start, timerDialogData.end, timerText)
-                timerDialogData.editText.setText(newInstructions)
+                val range = timerDialogData.selection
+                val newText = value.text.replaceRange(range.min, range.max, timerText)
+                value = TextFieldValue(newText, TextRange(range.min + timerText.length))
+                onTextChanged(newText)
 
                 timerDialogOpen = null
             }, onDismiss = { timerDialogOpen = null })
@@ -143,7 +132,7 @@ private fun AddTimerDialogContent(title: String, duration: Duration, onValueChan
     }
 }
 
-private data class EditData(val editText: EditText, val start: Int, val end: Int, val initialText: String)
+private data class EditData(val selection: TextRange, val initialText: String)
 
 
 @Preview

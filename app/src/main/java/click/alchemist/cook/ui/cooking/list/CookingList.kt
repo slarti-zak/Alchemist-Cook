@@ -45,7 +45,7 @@ import click.alchemist.cook.R
 import click.alchemist.cook.compose.AppTheme
 import click.alchemist.cook.compose.Header
 import click.alchemist.cook.compose.HeaderFilled
-import click.alchemist.cook.compose.RecipeText
+import click.alchemist.cook.compose.RecipeMarkdown
 import click.alchemist.cook.compose.ingredient.IngredientWithAmount
 import click.alchemist.cook.compose.previewIngredients
 import click.alchemist.cook.compose.previewTimers
@@ -55,7 +55,6 @@ import click.alchemist.cook.compose.recipe.detail.RecipeImage
 import click.alchemist.cook.compose.timer.TimerItem
 import click.alchemist.cook.model.IngredientCategory
 import click.alchemist.cook.model.Recipe
-import click.alchemist.cook.service.markdown.MarkdownService
 import click.alchemist.cook.viewmodel.TimerModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -63,7 +62,6 @@ import me.onebone.toolbar.CollapsingToolbarScaffold
 import me.onebone.toolbar.ScrollStrategy
 import me.onebone.toolbar.rememberCollapsingToolbarScaffoldState
 import org.koin.androidx.compose.koinViewModel
-import org.koin.compose.koinInject
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -71,7 +69,6 @@ import java.util.Date
 
 @Composable
 fun CookingList() {
-	val markdownService = koinInject<MarkdownService>()
 	val viewModel = koinViewModel<CookingListViewModel>()
 
 	val hasExtendedGraph by viewModel.hasExtendedGraph.collectAsState(false)
@@ -86,8 +83,7 @@ fun CookingList() {
 		viewModel::loadImage,
 		onFinishRecipeClick = { scope.launch { viewModel.onFinishRecipeClick(it) } },
 		onTimerClick = { item, timer -> scope.launch { viewModel.onTimerClick(item, timer) } },
-		onAddMinute = viewModel::addMinute,
-		markdownService = markdownService
+		onAddMinute = viewModel::addMinute
 	)
 }
 
@@ -100,8 +96,7 @@ private fun CookingListContent(
 	imageLoader: suspend (Recipe) -> File?,
 	onFinishRecipeClick: (CookingRecipeListItem) -> Unit,
 	onTimerClick: (CookingRecipeListItem, TimerModel) -> Unit,
-	onAddMinute: (TimerModel) -> Unit,
-	markdownService: MarkdownService? = null
+	onAddMinute: (TimerModel) -> Unit
 ) {
 
 	val extendedGraphOffset = if (hasExtendedGraph) 1 else 0
@@ -151,7 +146,7 @@ private fun CookingListContent(
 								}
 							}) { page ->
 							if (page == 0 && hasExtendedGraph) {
-								ExtendedItem(markdownService)
+								ExtendedItem()
 							} else {
 								val recipeIndex = page - extendedGraphOffset
 								if (recipeIndex >= 0 && recipeIndex <= recipes.lastIndex) {
@@ -162,8 +157,7 @@ private fun CookingListContent(
 										imageLoader,
 										onFinishRecipeClick,
 										onTimerClick = onTimerClick,
-										onAddMinute = onAddMinute,
-										markdownService = markdownService
+										onAddMinute = onAddMinute
 									)
 								}
 							}
@@ -189,7 +183,7 @@ private fun CookingListContent(
 
 
 @Composable
-private fun ExtendedItem(markdownService: MarkdownService?) {
+private fun ExtendedItem() {
 	val viewModel = koinViewModel<CookingListExtendedItemViewModel>()
 	val item by viewModel.extendedGraph.collectAsState(initial = null)
 	val extendedItem = item ?: return
@@ -240,8 +234,7 @@ private fun ExtendedItem(markdownService: MarkdownService?) {
 			onFinished = { scope.launch { viewModel.onCookingItemFinished(it) } },
 			onTimerToggle = { scope.launch { viewModel.onCookingItemTimer(it) } },
 			onAddMinute = viewModel::onAddMinute,
-			contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, 30.dp),
-			markdownService = markdownService
+			contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, 30.dp)
 		)
 	}
 }
@@ -254,15 +247,14 @@ private fun RecipeItem(
 	imageLoader: suspend (Recipe) -> File? = { null },
 	onFinishRecipeClick: (CookingRecipeListItem) -> Unit = {},
 	onTimerClick: (CookingRecipeListItem, TimerModel) -> Unit = { _, _ -> },
-	onAddMinute: (TimerModel) -> Unit = {},
-	markdownService: MarkdownService? = null
+	onAddMinute: (TimerModel) -> Unit = {}
 ) {
 	val recipeItem by recipeGetter(recipeId).collectAsState(null)
 	val recipe = recipeItem
 	if (recipe == null) {
 		Box(Modifier.fillMaxSize())
 	} else {
-		RecipeItem(recipe, imageLoader, onFinishRecipeClick, onTimerClick, onAddMinute, markdownService)
+		RecipeItem(recipe, imageLoader, onFinishRecipeClick, onTimerClick, onAddMinute)
 	}
 }
 
@@ -273,8 +265,7 @@ private fun RecipeItem(
 	imageLoader: suspend (Recipe) -> File? = { null },
 	onFinishRecipeClick: (CookingRecipeListItem) -> Unit = {},
 	onTimerClick: (CookingRecipeListItem, TimerModel) -> Unit = { _, _ -> },
-	onAddMinute: (TimerModel) -> Unit = {},
-	markdownService: MarkdownService? = null
+	onAddMinute: (TimerModel) -> Unit = {}
 ) {
 	val recipe = recipeItem.recipe
 	val scrollState = rememberScrollState()
@@ -301,13 +292,12 @@ private fun RecipeItem(
 								text = recipe.name.ifBlank { stringResource(R.string.list_item_empty) },
 								style = MaterialTheme.typography.headlineMedium
 							)
-							RecipeText(
+							RecipeMarkdown(
 								recipe.content,
 								Modifier
 									.fillMaxWidth()
 									.padding(8.dp),
-								markdownService = markdownService,
-								18.sp
+								sp = 18.sp
 							)
 						}
 						Column(Modifier.weight(0.3f), horizontalAlignment = Alignment.End) {
@@ -321,10 +311,9 @@ private fun RecipeItem(
 						Text(
 							text = recipe.name.ifBlank { stringResource(R.string.list_item_empty) },
 							style = MaterialTheme.typography.headlineMedium)
-						RecipeText(
+						RecipeMarkdown(
 							text = recipe.content,
 							modifier = Modifier.fillMaxWidth(),
-							markdownService = markdownService,
 							sp = MaterialTheme.typography.bodyLarge.fontSize
 						)
 

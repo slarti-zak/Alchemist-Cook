@@ -72,7 +72,6 @@ import click.alchemist.cook.compose.lightIcon
 import click.alchemist.cook.compose.recipe.RecipeExtendedInstructions
 import click.alchemist.cook.compose.recipe.detail.RecipeImage
 import click.alchemist.cook.logError
-import click.alchemist.cook.service.markdown.MarkdownService
 import click.alchemist.cook.ui.recipe.detail.RECIPE_IMAGE_FULL_HEIGHT
 import click.alchemist.cook.ui.recipe.detail.RecipeTab
 import click.alchemist.cook.viewmodel.IngredientEditModel
@@ -81,7 +80,6 @@ import click.alchemist.cook.viewmodel.RecipeGraphNodeModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import org.koin.compose.koinInject
 import java.io.File
 import java.io.FileInputStream
 import java.text.SimpleDateFormat
@@ -100,7 +98,6 @@ fun RecipeEdit(
 ) {
 	LaunchedEffect(recipeId) { viewModel.load(recipeId) }
 
-	val markdownService = koinInject<MarkdownService>()
 	val context = LocalContext.current
 
 	var currentPhotoPath: File? = null
@@ -154,7 +151,6 @@ fun RecipeEdit(
 		onDeleteExtendedIngredient = viewModel::deleteExtraInstruction,
 		onServingChanged = viewModel::onServingsChanged,
 		onListReordered = viewModel::onListReordered,
-		markdownService = markdownService,
 		sharedTransitionScope = sharedTransitionScope,
 		animatedContentScope = animatedContentScope
 	)
@@ -219,19 +215,12 @@ private fun RecipeEditContent(
 	onDeleteExtendedIngredient: (RecipeGraphNodeModel) -> Unit = {},
 	onServingChanged: (Int) -> Unit = {},
 	onListReordered: (Int, Int) -> Unit = { _, _ -> },
-	markdownService: MarkdownService? = null,
 	sharedTransitionScope: SharedTransitionScope,
 	animatedContentScope: AnimatedContentScope
 ) {
 	val scope = rememberCoroutineScope()
 	var bottomSheet by remember { mutableStateOf(false) }
 	var hasPositioned by remember { mutableStateOf(false) }
-
-//	if (markdownService != null) {
-//		BackHandler(bottomSheet.currentValue != SheetValue.Hidden) {
-//			scope.launch { bottomSheet.hide() }
-//		}
-//	}
 
 	val recipeName by recipeNameData.collectAsState()
 	with(sharedTransitionScope) {
@@ -334,16 +323,14 @@ private fun RecipeEditContent(
 									Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
 										RecipeEditInstructions(
 											instructions,
-											onTextChanged = onInstructionsChanged,
-											markdownService = markdownService
+											onTextChanged = onInstructionsChanged
 										)
 									}
 
 								RecipeTab.ExtendedInstructions -> RecipeEditExtendedInstructions(
 									extendedInstructions,
 									onEditExtendedIngredient,
-									onDeleteExtendedIngredient,
-									markdownService = markdownService
+									onDeleteExtendedIngredient
 								)
 
 								RecipeTab.Ingredients -> RecipeEditIngredientList(
@@ -433,8 +420,7 @@ private fun BottomSheetContent(
 private fun RecipeEditExtendedInstructions(
 	graphModel: RecipeGraphModel,
 	onEdit: ((RecipeGraphNodeModel?) -> Unit),
-	onDelete: ((RecipeGraphNodeModel) -> Unit),
-	markdownService: MarkdownService? = null
+	onDelete: ((RecipeGraphNodeModel) -> Unit)
 ) {
 	// The Button and the list are siblings in this Column, so the list must only claim the space
 	// left over *after* the Button (`weight(1f)`), not the full page height (`fillMaxSize()`) - a
@@ -450,8 +436,7 @@ private fun RecipeEditExtendedInstructions(
 			graphModel = graphModel,
 			modifier = Modifier.weight(1f),
 			onClick = onEdit,
-			onSwipeDelete = onDelete,
-			markdownService = markdownService
+			onSwipeDelete = onDelete
 		)
 	}
 }

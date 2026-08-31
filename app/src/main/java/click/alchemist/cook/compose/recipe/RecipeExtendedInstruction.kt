@@ -1,7 +1,5 @@
 package click.alchemist.cook.compose.recipe
 
-import android.util.TypedValue
-import android.widget.TextView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -50,9 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -60,9 +56,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import click.alchemist.cook.R
 import click.alchemist.cook.compose.AppTheme
+import click.alchemist.cook.compose.RecipeMarkdown
 import click.alchemist.cook.compose.SwipeDeleteBackground
 import click.alchemist.cook.compose.cookingGraphFinished
 import click.alchemist.cook.compose.cookingGraphNotProcessable
@@ -72,7 +68,6 @@ import click.alchemist.cook.compose.previewRunningTimer
 import click.alchemist.cook.extension.humanReadable
 import click.alchemist.cook.model.DbDuration
 import click.alchemist.cook.model.RecipeGraphNode
-import click.alchemist.cook.service.markdown.MarkdownService
 import click.alchemist.cook.viewmodel.RecipeGraphNodeModel
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -86,11 +81,10 @@ fun RecipeExtendedInstruction(
 	onSwipeDelete: ((RecipeGraphNodeModel) -> Unit)? = null,
 	onFinished: ((RecipeGraphNodeModel) -> Unit) = {},
 	onTimerToggle: ((RecipeGraphNodeModel) -> Unit) = {},
-	onAddMinute: ((RecipeGraphNodeModel) -> Unit) = {},
-	markdownService: MarkdownService? = null
+	onAddMinute: ((RecipeGraphNodeModel) -> Unit) = {}
 ) {
 	if (onSwipeDelete == null) {
-		RecipeExtendedInstructionCard(node, onClick, onFinished, onTimerToggle, onAddMinute, markdownService)
+		RecipeExtendedInstructionCard(node, onClick, onFinished, onTimerToggle, onAddMinute)
 	} else {
 		val dismissState = rememberSwipeToDismissBoxState()
 		LaunchedEffect(dismissState.currentValue) {
@@ -102,7 +96,7 @@ fun RecipeExtendedInstruction(
 		SwipeToDismissBox(
 			state = dismissState,
 			backgroundContent = { SwipeDeleteBackground(dismissState, clipShape = MaterialTheme.shapes.small) }) {
-			RecipeExtendedInstructionCard(node, onClick, onFinished, onTimerToggle, onAddMinute, markdownService)
+			RecipeExtendedInstructionCard(node, onClick, onFinished, onTimerToggle, onAddMinute)
 		}
 	}
 }
@@ -114,8 +108,7 @@ private fun RecipeExtendedInstructionCard(
 	onClick: ((RecipeGraphNodeModel) -> Unit)?,
 	onFinished: ((RecipeGraphNodeModel) -> Unit) = {},
 	onTimerToggle: ((RecipeGraphNodeModel) -> Unit) = {},
-	onAddMinute: ((RecipeGraphNodeModel) -> Unit) = {},
-	markdownService: MarkdownService?
+	onAddMinute: ((RecipeGraphNodeModel) -> Unit) = {}
 ) {
 	Column {
 		if (!node.isSingleRecipe) {
@@ -183,26 +176,13 @@ private fun RecipeExtendedInstructionCard(
 					}
 				}
 
-				val textSize = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.fontSize.toPx() }
-				val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
-				AndroidView(
-					factory = { context ->
-						TextView(context)
-							.apply { if (onClick != null) setOnClickListener { onClick.invoke(node) } }
-					},
-					Modifier.fillMaxWidth()
-				) { textView ->
-					textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize)
-					textView.setTextColor(textColor)
-					if (markdownService == null) {
-						textView.text = node.node.text
-					} else {
-						// Synchronous: this item lives in a LazyColumn, and the async setter used by
-						// render() would resize the view after the list already measured/laid it out -
-						// see MarkdownService.renderSync.
-						markdownService.renderSync(node.node.text, textView)
-					}
-				}
+				// The enclosing Column above is already `.clickable(onClick = { onClick(node) })`
+				// when onClick is set, so this text doesn't need its own click handling.
+				RecipeMarkdown(
+					node.node.text,
+					Modifier.fillMaxWidth(),
+					sp = MaterialTheme.typography.bodyMedium.fontSize
+				)
 
 				AnimatedVisibility(node.canBeProcessed) {
 					Row(Modifier.padding(top = 8.dp)) {

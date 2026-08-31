@@ -29,7 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
@@ -46,10 +45,8 @@ import click.alchemist.cook.compose.recipe.RecipeExtendedInstruction
 import click.alchemist.cook.extension.humanReadable
 import click.alchemist.cook.model.DbDuration
 import click.alchemist.cook.model.RecipeGraphNode
-import click.alchemist.cook.service.markdown.MarkdownService
 import click.alchemist.cook.viewmodel.RecipeGraphModel
 import click.alchemist.cook.viewmodel.RecipeGraphNodeModel
-import org.koin.compose.koinInject
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -61,8 +58,6 @@ fun RecipeEditAddExtendedInstructionEntryDialog(
 	viewModel: RecipeEditViewModel,
 	onBackNavigation: () -> Unit
 ) {
-	val markdownService = koinInject<MarkdownService>()
-
 	val allInstructions by viewModel.extraInstructions.collectAsState()
 
 	val editedNode = getInitialNode(nodeId, allInstructions)
@@ -83,8 +78,7 @@ fun RecipeEditAddExtendedInstructionEntryDialog(
 			val node = editedNode.copy(text = text, duration = DbDuration(duration), dependencies = dependentNodes.map { it.node.id })
 			viewModel.addExtendedEntry(node)
 			onBackNavigation()
-		},
-		markdownService = markdownService
+		}
 	)
 }
 
@@ -130,8 +124,7 @@ private fun RecipeEditAddExtendedInstructionEntryDialogContent(
 	onSave: (text: String, duration: Duration) -> Unit = { _, _ -> },
 	availableDependentNodes: () -> List<RecipeGraphNodeModel> = { emptyList() },
 	addDependentNode: (RecipeGraphNodeModel) -> Unit = { },
-	deleteDependentNode: (RecipeGraphNodeModel) -> Unit = { },
-	markdownService: MarkdownService? = null
+	deleteDependentNode: (RecipeGraphNodeModel) -> Unit = { }
 ) {
 	var duration by remember { mutableStateOf(node.duration.dbDuration) }
 	var durationDialog by remember { mutableStateOf(false) }
@@ -153,17 +146,12 @@ private fun RecipeEditAddExtendedInstructionEntryDialogContent(
 				.padding(vertical = 8.dp),
 			verticalArrangement = Arrangement.spacedBy(8.dp)
 		) {
-			val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
 			MarkdownEditText(
 				text = text,
 				onTextChanged = { text = it },
 				modifier = Modifier
 					.fillMaxWidth()
-					.padding(horizontal = 8.dp),
-				markdownService = markdownService,
-				factoryModifier = { editText ->
-					editText.setTextColor(textColor)
-				}
+					.padding(horizontal = 8.dp)
 			)
 
 			Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

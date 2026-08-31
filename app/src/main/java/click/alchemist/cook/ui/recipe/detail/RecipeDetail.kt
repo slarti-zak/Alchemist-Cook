@@ -72,7 +72,6 @@ import click.alchemist.cook.compose.recipe.detail.RecipeImage
 import click.alchemist.cook.extension.isNotNullOrBlank
 import click.alchemist.cook.model.Recipe
 import click.alchemist.cook.model.RecipeGraphNode
-import click.alchemist.cook.service.markdown.MarkdownService
 import click.alchemist.cook.viewmodel.IngredientModel
 import click.alchemist.cook.viewmodel.RecipeGraphModel
 import click.alchemist.cook.viewmodel.RecipeGraphNodeModel
@@ -82,7 +81,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
-import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import kotlin.math.roundToInt
 
@@ -96,7 +94,6 @@ fun RecipeDetail(
 	sharedTransitionScope: SharedTransitionScope,
 	animatedContentScope: AnimatedVisibilityScope
 ) {
-	val markdownService = koinInject<MarkdownService>()
 	val viewModel = koinViewModel<RecipeDetailViewModel>(parameters = { parametersOf(recipeId) })
 
 	val recipe by viewModel.recipe.collectAsState(null)
@@ -138,7 +135,6 @@ fun RecipeDetail(
 			}
 		},
 		floatingButtonClick = { scope.launch { viewModel.toggleCooking() } },
-		markdownService = markdownService,
 		sharedTransitionScope = sharedTransitionScope,
 		animatedContentScope = animatedContentScope
 	)
@@ -168,7 +164,6 @@ private fun RecipeDetailContent(
 	onShoppingClick: () -> Unit = {},
 	onTimerClick: (TimerModel) -> Unit = {},
 	onTimerAddMinute: (TimerModel) -> Unit = {},
-	markdownService: MarkdownService? = null,
 	sharedTransitionScope: SharedTransitionScope,
 	animatedContentScope: AnimatedVisibilityScope
 ) {
@@ -356,7 +351,6 @@ private fun RecipeDetailContent(
 							isWide,
 							tabs = tabs,
 							recipe = recipe,
-							markdownService = markdownService,
 							extendedInstructions = extendedInstructions,
 							servings = servings,
 							ingredients = ingredients,
@@ -442,7 +436,6 @@ private fun RecipeContentTabs(
 	isWide: Boolean,
 	tabs: List<RecipeTab>,
 	recipe: Recipe?,
-	markdownService: MarkdownService?,
 	extendedInstructions: RecipeGraphModel?,
 	servings: Int,
 	ingredients: List<IngredientModel>,
@@ -462,7 +455,6 @@ private fun RecipeContentTabs(
 				tabs[0],
 				isWide,
 				recipe,
-				markdownService,
 				extendedInstructions,
 				servings,
 				ingredients,
@@ -509,7 +501,6 @@ private fun RecipeContentTabs(
 					tab,
 					isWide,
 					recipe,
-					markdownService,
 					extendedInstructions,
 					servings,
 					ingredients,
@@ -530,7 +521,6 @@ private fun SelectRecipeContentTab(
 	tab: RecipeTab,
 	isWide: Boolean,
 	recipe: Recipe,
-	markdownService: MarkdownService?,
 	extendedInstructions: RecipeGraphModel?,
 	servings: Int,
 	ingredients: List<IngredientModel>,
@@ -546,11 +536,10 @@ private fun SelectRecipeContentTab(
 				recipe.content,
 				Modifier
 					.fillMaxSize(),
-				markdownService,
 				if (isWide) 18.sp else MaterialTheme.typography.bodyLarge.fontSize
 			)
 
-		RecipeTab.ExtendedInstructions -> RecipeDetailExtendedInstruction(extendedInstructions!!, markdownService)
+		RecipeTab.ExtendedInstructions -> RecipeDetailExtendedInstruction(extendedInstructions!!)
 		RecipeTab.Ingredients -> RecipeDetailIngredientList(servings, ingredients, onServingChanged, onShoppingClick)
 		RecipeTab.Timer -> RecipeDetailTimerList(timers, onTimerClick, onTimerAddMinute)
 	}
