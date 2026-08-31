@@ -48,7 +48,11 @@ fun NavGraphBuilder.RecipeNavigation(
 	}
 
 	composable(
-		RecipeScreen.Shopping.route
+		RecipeScreen.Shopping.route,
+		arguments = listOf(
+			navArgument("recipeServings") { type = NavType.IntType },
+			navArgument("servings") { type = NavType.IntType }
+		)
 	) { backStackEntry ->
 		val id = backStackEntry.arguments?.getString("id") ?: return@composable
 		val recipeServings = backStackEntry.arguments?.getInt("recipeServings") ?: return@composable
