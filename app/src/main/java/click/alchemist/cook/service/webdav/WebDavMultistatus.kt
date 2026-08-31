@@ -1,5 +1,7 @@
 package click.alchemist.cook.service.webdav
 
+import click.alchemist.cook.service.webdav.WebDavMultistatus.isRemovedResponse
+import click.alchemist.cook.service.webdav.WebDavMultistatus.parse
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
@@ -22,6 +24,27 @@ internal object WebDavMultistatus {
 				<D:getcontentlength/>
 			</D:prop>
 		</D:propfind>
+	""".trimIndent()
+
+	/**
+	 * Body for a `sync-collection` REPORT (RFC 6578). [syncToken] empty/blank means "initial sync" —
+	 * the server returns everything currently in the collection (equivalent to a full recursive
+	 * PROPFIND) along with a token to pass here next time to get just the delta since.
+	 * `sync-level: infinite` asks for the whole subtree in one shot rather than one level at a time —
+	 * the point of this REPORT over walking the tree with PROPFIND.
+	 */
+	fun syncCollectionBody(syncToken: String): String = """
+		<?xml version="1.0" encoding="utf-8" ?>
+		<D:sync-collection xmlns:D="DAV:">
+			<D:sync-token>${syncToken.trim()}</D:sync-token>
+			<D:sync-level>infinite</D:sync-level>
+			<D:prop>
+				<D:getetag/>
+				<D:getlastmodified/>
+				<D:resourcetype/>
+				<D:getcontentlength/>
+			</D:prop>
+		</D:sync-collection>
 	""".trimIndent()
 
 	// RFC 1123 date format used by the WebDAV/HTTP "Last-Modified" property.
@@ -63,6 +86,57 @@ internal object WebDavMultistatus {
 		}
 
 		return resources
+	}
+
+	/**
+	 * Parses a `sync-collection` REPORT response. Structurally a multistatus like [parse], with two
+	 * differences: a response for a member removed since the sync-token has a `<D:status>` directly
+	 * under `<D:response>` instead of nested in a `<D:propstat>` — there being no properties left to
+	 * describe for something that's gone — so [isRemovedResponse] checks direct children only, never
+	 * mistaking a normal propstat-shaped (changed) entry for a removal. The response also carries its
+	 * own `<D:sync-token>`, the one to persist and pass next time.
+	 */
+	fun parseSyncCollection(xml: ByteArray, basePath: String): WebDavSyncCollectionResult {
+		val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+		val document = factory.newDocumentBuilder().parse(ByteArrayInputStream(xml))
+
+		val syncToken = firstDescendant(document.documentElement, "sync-token")?.textContent?.trim().orEmpty()
+		val responses = document.getElementsByTagNameNS(DAV_NS, "response")
+		val normalizedBasePath = basePath.trim('/')
+		val changes = mutableListOf<WebDavSyncChange>()
+
+		for (i in 0 until responses.length) {
+			val response = responses.item(i) as? Element ?: continue
+			val href = childText(response, "href") ?: continue
+			val relativePath = relativeToBase(href, normalizedBasePath)
+
+			if (isRemovedResponse(response)) {
+				changes.add(WebDavSyncChange.Removed(relativePath))
+				continue
+			}
+
+			val prop = firstDescendant(response, "prop") ?: continue
+			val isCollection = firstDescendant(prop, "resourcetype")
+				?.let { firstDescendant(it, "collection") != null } ?: false
+			val etag = childText(prop, "getetag")?.trim('"')
+			val lastModified = childText(prop, "getlastmodified")?.let(::parseHttpDate)
+			val contentLength = childText(prop, "getcontentlength")?.toLongOrNull()
+
+			changes.add(WebDavSyncChange.Changed(WebDavResource(relativePath, isCollection, etag, lastModified, contentLength)))
+		}
+
+		return WebDavSyncCollectionResult(changes, syncToken)
+	}
+
+	private fun isRemovedResponse(response: Element): Boolean {
+		val children = response.childNodes
+		for (i in 0 until children.length) {
+			val child = children.item(i)
+			if (child is Element && child.localName == "status") {
+				return child.textContent?.contains("404") == true
+			}
+		}
+		return false
 	}
 
 	/** Strips [basePath] (still percent-encoded, matching [href]) before decoding the remainder. */

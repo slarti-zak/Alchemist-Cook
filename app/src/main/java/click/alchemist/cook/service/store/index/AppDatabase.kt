@@ -21,9 +21,10 @@ import androidx.room.RoomDatabase
 		ActiveRecipesEntity::class,
 		RunningTimerEntity::class,
 		SyncFileStateEntity::class,
-		PendingFolderDeletionEntity::class
+		PendingFolderDeletionEntity::class,
+		SyncCollectionStateEntity::class
 	],
-	version = 3,
+	version = 4,
 	exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,6 +35,7 @@ abstract class AppDatabase : RoomDatabase() {
 	abstract fun runningTimerDao(): RunningTimerDao
 	abstract fun syncFileStateDao(): SyncFileStateDao
 	abstract fun pendingFolderDeletionDao(): PendingFolderDeletionDao
+	abstract fun syncCollectionStateDao(): SyncCollectionStateDao
 
 	companion object {
 		/**

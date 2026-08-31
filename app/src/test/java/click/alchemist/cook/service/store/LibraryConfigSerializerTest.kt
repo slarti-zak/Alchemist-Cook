@@ -75,4 +75,36 @@ class LibraryConfigSerializerTest {
 	fun `unparseable input resets to no libraries rather than throwing`() {
 		assertTrue(LibraryConfigSerializer.deserialize("not: [valid, at, all: -").isEmpty())
 	}
+
+	@Test
+	fun `skipUnchangedFolders round-trips, defaulting to true for an install that predates it`() {
+		val libraries = listOf(
+			LibraryConfig(
+				"personal", "Personal", LibraryRole.PERSONAL,
+				LibraryConnection.WebDav(WebDavConfig("https://dav.example.com", "me", "secret"), skipUnchangedFolders = false)
+			)
+		)
+
+		val roundTripped = LibraryConfigSerializer.deserialize(LibraryConfigSerializer.serialize(libraries))
+
+		assertEquals(libraries, roundTripped)
+		assertEquals(false, (roundTripped[0].connection as LibraryConnection.WebDav).skipUnchangedFolders)
+
+		// A config persisted before this field existed has no "skipUnchangedFolders" key at all —
+		// falling back to the default rather than failing to parse is what keeps an existing install's
+		// libraries from being wiped the way the legacy-shape migration above guards against.
+		val preExistingYaml = """
+			- id: "personal"
+			  label: "Personal"
+			  role: "PERSONAL"
+			  connection:
+			    kind: "webdav"
+			    config:
+			      baseUrl: "https://dav.example.com"
+			      username: "me"
+			      password: "secret"
+		""".trimIndent()
+		val migrated = LibraryConfigSerializer.deserialize(preExistingYaml)
+		assertEquals(true, (migrated[0].connection as LibraryConnection.WebDav).skipUnchangedFolders)
+	}
 }

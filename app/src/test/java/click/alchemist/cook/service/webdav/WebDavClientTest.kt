@@ -180,4 +180,70 @@ class WebDavClientTest {
 
 		client.delete("recipes/pasta/recipe.md")
 	}
+
+	@Test
+	fun `syncCollection sends the sync-token and parses changed and removed entries`() = runTest {
+		val body = """
+			<?xml version="1.0" encoding="utf-8"?>
+			<D:multistatus xmlns:D="DAV:">
+				<D:response>
+					<D:href>/recipes/pasta/recipe.md</D:href>
+					<D:propstat>
+						<D:prop>
+							<D:getetag>"abc123"</D:getetag>
+							<D:resourcetype/>
+						</D:prop>
+						<D:status>HTTP/1.1 200 OK</D:status>
+					</D:propstat>
+				</D:response>
+				<D:response>
+					<D:href>/recipes/curry/recipe.md</D:href>
+					<D:status>HTTP/1.1 404 Not Found</D:status>
+				</D:response>
+				<D:sync-token>opaque-token-2</D:sync-token>
+			</D:multistatus>
+		""".trimIndent()
+		server.enqueue(MockResponse().setResponseCode(207).setBody(body))
+
+		val result = client.syncCollection("", "opaque-token-1")
+
+		val recorded = server.takeRequest()
+		assertEquals("REPORT", recorded.method)
+		assertTrue(recorded.body.readUtf8().contains("opaque-token-1"))
+
+		assertEquals("opaque-token-2", result?.syncToken)
+		assertEquals(2, result?.changes?.size)
+		val changed = result?.changes?.filterIsInstance<WebDavSyncChange.Changed>()?.single()
+		assertEquals("recipes/pasta/recipe.md", changed?.resource?.path)
+		assertEquals("abc123", changed?.resource?.etag)
+		val removed = result?.changes?.filterIsInstance<WebDavSyncChange.Removed>()?.single()
+		assertEquals("recipes/curry/recipe.md", removed?.path)
+	}
+
+	@Test
+	fun `syncCollection returns null when the server doesn't support the REPORT`() = runTest {
+		server.enqueue(MockResponse().setResponseCode(501))
+
+		val result = client.syncCollection("", null)
+
+		assertEquals(null, result)
+	}
+
+	@Test
+	fun `syncCollection treats a 415 as unsupported rather than a hard failure`() = runTest {
+		// Seen in practice against plain WebDAV servers with no sync-collection support: they reject
+		// the REPORT body as an unrecognized content type instead of the method itself as unimplemented.
+		server.enqueue(MockResponse().setResponseCode(415))
+
+		val result = client.syncCollection("", null)
+
+		assertEquals(null, result)
+	}
+
+	@Test(expected = WebDavException::class)
+	fun `syncCollection throws on an expired sync-token instead of treating it as unsupported`() = runTest {
+		server.enqueue(MockResponse().setResponseCode(410))
+
+		client.syncCollection("", "stale-token")
+	}
 }

@@ -1,9 +1,11 @@
 package click.alchemist.cook.service.store
 
 internal sealed class LocalFolderChange {
+	abstract val path: String
+
 	/** New or changed since the last rescan — [mtime] is what should be remembered as of this reindex. */
-	data class Reindex(val path: String, val mtime: Long) : LocalFolderChange()
-	data class Remove(val path: String) : LocalFolderChange()
+	data class Reindex(override val path: String, val mtime: Long) : LocalFolderChange()
+	data class Remove(override val path: String) : LocalFolderChange()
 }
 
 /**

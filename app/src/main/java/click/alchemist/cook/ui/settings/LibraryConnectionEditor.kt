@@ -5,7 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +15,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,12 +24,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import click.alchemist.cook.R
 import click.alchemist.cook.service.nextcloud.NextcloudCredentials
@@ -74,6 +79,16 @@ fun LibraryConnectionEditor(
 	var nextcloudServerUrl by remember { mutableStateOf((initial as? LibraryConnection.Nextcloud)?.serverUrl.orEmpty()) }
 	var nextcloudCredentials by remember { mutableStateOf<NextcloudCredentials?>(null) }
 	var nextcloudSubPath by remember { mutableStateOf((initial as? LibraryConnection.Nextcloud)?.rootPath.orEmpty()) }
+
+	// Shared by WebDAV and Nextcloud (see LibraryConnection.skipUnchangedFolders) — one switch,
+	// regardless of which of the two kinds ends up selected.
+	var skipUnchangedFolders by remember {
+		mutableStateOf(
+			(initial as? LibraryConnection.WebDav)?.skipUnchangedFolders
+				?: (initial as? LibraryConnection.Nextcloud)?.skipUnchangedFolders
+				?: true
+		)
+	}
 	// The account's DAV root to build the final connection (and browse folders) from: freshly logged
 	// in this session, or — when editing an already-connected library without re-logging in — the one
 	// it was already configured with.
@@ -102,10 +117,10 @@ fun LibraryConnectionEditor(
 
 	val connection = when (kind) {
 		LibraryConnectionKind.WEBDAV ->
-			webDavAccountConfig?.let { LibraryConnection.WebDav(it, rootPath = webDavSubPath) }
+			webDavAccountConfig?.let { LibraryConnection.WebDav(it, rootPath = webDavSubPath, skipUnchangedFolders = skipUnchangedFolders) }
 
 		LibraryConnectionKind.NEXTCLOUD -> nextcloudRootConfig?.let { root ->
-			LibraryConnection.Nextcloud(root, nextcloudServerUrl, rootPath = nextcloudSubPath)
+			LibraryConnection.Nextcloud(root, nextcloudServerUrl, rootPath = nextcloudSubPath, skipUnchangedFolders = skipUnchangedFolders)
 		}
 
 		LibraryConnectionKind.LOCAL_FOLDER ->
@@ -188,6 +203,21 @@ fun LibraryConnectionEditor(
 				if (folderDisplayName.isNotBlank()) {
 					Text(stringResource(R.string.library_selected_folder, folderDisplayName))
 				}
+			}
+		}
+
+		// Only WebDAV/Nextcloud have a remote listing to shortcut — nothing to skip for a local folder.
+		if (kind != LibraryConnectionKind.LOCAL_FOLDER) {
+			Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+				Column(Modifier.weight(1f)) {
+					Text(stringResource(R.string.library_skip_unchanged_folders))
+					Text(
+						stringResource(R.string.library_skip_unchanged_folders_description),
+						style = MaterialTheme.typography.bodySmall,
+						color = MaterialTheme.colorScheme.onSurfaceVariant
+					)
+				}
+				Switch(checked = skipUnchangedFolders, onCheckedChange = { skipUnchangedFolders = it })
 			}
 		}
 	}

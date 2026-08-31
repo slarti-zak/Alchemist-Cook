@@ -82,6 +82,8 @@
     <string name="library_choose_subfolder">Choose a subfolder…</string>
     <string name="library_choose_folder">Choose folder</string>
     <string name="library_selected_folder">Selected: %1$s</string>
+    <string name="library_skip_unchanged_folders">Skip unchanged folders</string>
+    <string name="library_skip_unchanged_folders_description">Speeds up sync by trusting a folder\'s own last-modified date. Turn off if changes ever seem to go unnoticed.</string>
 
     <!-- WebDAV folder browser dialog -->
     <string name="webdav_browser_error_default">Could not list folders</string>

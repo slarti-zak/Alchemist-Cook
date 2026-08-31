@@ -40,19 +40,26 @@ class WebDavClient(
 		}
 	}
 
-	/** Walks every collection under [path] (default: the library root) and returns all resources found. */
-	suspend fun propfindRecursive(path: String = ""): List<WebDavResource> {
-		val result = mutableListOf<WebDavResource>()
-		val queue = ArrayDeque<String>()
-		queue.add(path)
-		while (queue.isNotEmpty()) {
-			val current = queue.removeFirst()
-			for (child in propfind(current, depth = 1)) {
-				result.add(child)
-				if (child.isCollection) queue.add(child.path)
-			}
+	/**
+	 * `sync-collection` REPORT (RFC 6578): everything under [path] that changed since [syncToken] was
+	 * issued (or, for a blank/null [syncToken], everything currently there — an "initial sync"), in one
+	 * request instead of walking the tree folder by folder. Returns null, rather than throwing, when
+	 * the server doesn't support this REPORT type at all — callers fall back to walking the tree with
+	 * [propfind] instead (see [click.alchemist.cook.service.store.SyncEngine.walkSync]). A rejected/
+	 * expired [syncToken] (410 Gone, RFC 6578 §3.10) is different from "unsupported" and surfaces as a
+	 * [WebDavException] instead, so a caller can tell "give up on sync-collection" apart from "this
+	 * token needs to be dropped and reissued".
+	 */
+	suspend fun syncCollection(path: String, syncToken: String?): WebDavSyncCollectionResult? = withContext(Dispatchers.IO) {
+		val request = requestBuilder(path)
+			.method("REPORT", WebDavMultistatus.syncCollectionBody(syncToken.orEmpty()).toRequestBody("application/xml".toMediaType()))
+			.build()
+
+		execute(request) { response ->
+			if (response.code in UNSUPPORTED_REPORT_CODES) return@execute null
+			requireSuccess(response, "REPORT (sync-collection) $path")
+			WebDavMultistatus.parseSyncCollection(response.body.bytes(), basePath)
 		}
-		return result
 	}
 
 	suspend fun exists(path: String): Boolean = withContext(Dispatchers.IO) {
@@ -133,6 +140,19 @@ class WebDavClient(
 
 	companion object {
 		private const val TAG = "WebDavClient"
+
+		/**
+		 * HTTP codes a server uses to say "I don't understand this REPORT type" rather than "your
+		 * request against it failed": 405/501 for a server that doesn't implement REPORT (or this
+		 * report type) at all, 400/404 for one that rejects the request body or the target path
+		 * outright, and 415 for one that balks at a REPORT body it doesn't recognize as if it were a
+		 * content-type problem (seen in practice against plain WebDAV servers with no sync-collection
+		 * support — they never get far enough to notice it's an unsupported *method*, just an XML body
+		 * their generic handler doesn't like). Distinct from 410 Gone (an expired sync-token, RFC 6578
+		 * §3.10), which means the opposite — sync-collection *is* supported, just not with that token
+		 * any more.
+		 */
+		private val UNSUPPORTED_REPORT_CODES = setOf(400, 404, 405, 415, 501)
 
 		private val defaultHttpClient = OkHttpClient.Builder()
 			.addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build()) }

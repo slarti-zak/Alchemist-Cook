@@ -3,9 +3,12 @@ package click.alchemist.cook.service.store
 import click.alchemist.cook.logDebug
 import click.alchemist.cook.logError
 import click.alchemist.cook.service.store.index.AppDatabase
+import click.alchemist.cook.service.store.index.SyncCollectionStateEntity
 import click.alchemist.cook.service.store.index.SyncFileStateEntity
 import click.alchemist.cook.service.webdav.WebDavClient
+import click.alchemist.cook.service.webdav.WebDavException
 import click.alchemist.cook.service.webdav.WebDavResource
+import click.alchemist.cook.service.webdav.WebDavSyncChange
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +28,10 @@ sealed class SyncStatus {
  * new/changed remote files, pushes new/changed local files, propagates deletions, and keeps both
  * sides of a conflicting change by writing the losing version to a sibling `*.conflict-<timestamp>`
  * file rather than discarding it. WebDAV has no push notifications, so this is invoked
- * periodically/on write/on resume rather than running continuously (see `WebDavSyncWork`).
+ * periodically/on write/on resume rather than running continuously (see `WebDavSyncWork`). A
+ * full-library reconcile prefers [tryReportSync] (one request for "what changed") over [walkSync]
+ * (one PROPFIND per folder), falling back to the latter when the server doesn't support it; either
+ * way the actual pull/push/conflict decision per file goes through the same [reconcile].
  *
  * For a [LibraryConnection.LocalFolder] library there's no remote to pull/push against — [safMirror]
  * *is* the canonical storage, already kept current by direct writes (see [WebDavService]) — so this
@@ -90,28 +96,199 @@ class SyncEngine(
 	/**
 	 * Serialized per-library via [lockFor]: a second call for the same library blocks until the first
 	 * finishes instead of running concurrently against it (see [libraryLocks]).
+	 *
+	 * For a full-library sync ([scope] null), tries [tryReportSync] first — an RFC 6578
+	 * `sync-collection` REPORT, one request for "everything that changed" instead of a PROPFIND per
+	 * folder — falling back to [walkSync] when the server doesn't support it (or hasn't been confirmed
+	 * to). A scoped sync always uses [walkSync] directly: it's already as narrow as a single entity's
+	 * own folder, so there's no tree-walk to shortcut, and a `sync-collection` token is only valid
+	 * against the specific collection URL it was issued for — reusing the whole-library one for an
+	 * arbitrary sub-scope isn't something the mechanism supports.
 	 */
 	private suspend fun syncWebDavLibrary(library: LibraryConfig, scope: String?): String? = lockFor(library.id).withLock {
 		try {
 			val client = clientFactory(library)
 			deletePendingFolders(library, client)
-			val remoteFiles = client.propfindRecursive(scope.orEmpty()).filterNot { it.isCollection }
-				.filter { EntityPaths.isSynced(it.path) }
-				.associateBy { it.path }
-			val localPaths = privateMirror.listFiles(library.id).filter { EntityPaths.isSynced(it) }
-				.filter { inScope(it, scope) }.toSet()
-			val knownState = database.syncFileStateDao().loadAll(library.id)
-				.filter { inScope(it.path, scope) }.associateBy { it.path }
-
-			val allPaths = remoteFiles.keys + localPaths + knownState.keys
-			for (path in allPaths) {
-				reconcile(library, client, path, remoteFiles[path], localPaths.contains(path), knownState[path])
+			if (scope != null || !tryReportSync(library, client)) {
+				walkSync(library, client, scope)
 			}
 			null
 		} catch (e: Exception) {
 			logError(TAG, "Sync failed for library ${library.id}", e)
 			e.message ?: "Sync failed"
 		}
+	}
+
+	/**
+	 * Attempts a full sync via `sync-collection` REPORT (see [WebDavClient.syncCollection]). Returns
+	 * false — meaning the caller should fall back to [walkSync] — when the server doesn't support this
+	 * REPORT at all (remembered via `syncCollectionStateDao` so an unsupported server isn't re-probed
+	 * with a doomed request on every single sync) or when the stored sync-token was rejected as
+	 * expired (410 Gone, RFC 6578 §3.10), which clears it so the next attempt re-establishes one from
+	 * scratch rather than retrying forever with a token the server has already discarded.
+	 *
+	 * A genuine transport failure (network error, a non-410 server error) is deliberately *not* caught
+	 * here: there's no reason to believe [walkSync] would fare any better against the same failure, so
+	 * it propagates straight to [syncWebDavLibrary]'s catch instead of masking a real error as "fall
+	 * back and try again".
+	 */
+	private suspend fun tryReportSync(library: LibraryConfig, client: WebDavClient): Boolean {
+		val state = database.syncCollectionStateDao().load(library.id)
+		if (state?.supported == false) return false
+
+		val result = try {
+			client.syncCollection("", state?.syncToken)
+		} catch (e: WebDavException) {
+			if (e.statusCode != 410) throw e
+			logDebug(TAG, "Sync-collection token expired for library ${library.id}, resetting")
+			database.syncCollectionStateDao().delete(library.id)
+			return false
+		}
+
+		if (result == null) {
+			database.syncCollectionStateDao().upsert(SyncCollectionStateEntity(library.id, syncToken = null, supported = false))
+			return false
+		}
+
+		applyReportChanges(library, client, result.changes)
+		database.syncCollectionStateDao().upsert(SyncCollectionStateEntity(library.id, result.syncToken, supported = true))
+		return true
+	}
+
+	/**
+	 * Reconciles the delta a `sync-collection` REPORT returned. Unlike [walkSync]'s full listing, this
+	 * is deliberately partial — a path the server didn't mention is, by the REPORT's own contract,
+	 * unchanged remotely since the token it was issued against, not gone (see [backfillTrustedState]).
+	 * A local-only change (a write that hasn't reached the server yet) is still caught independently,
+	 * the same way [walkSync] catches one: by comparing the local mirror's own listing/mtimes against
+	 * last-known state, regardless of what the remote delta does or doesn't mention.
+	 */
+	private suspend fun applyReportChanges(library: LibraryConfig, client: WebDavClient, changes: List<WebDavSyncChange>) {
+		val changedFiles = changes.filterIsInstance<WebDavSyncChange.Changed>().map { it.resource }
+			.filterNot { it.isCollection }
+			.filter { EntityPaths.isSynced(it.path) }
+			.associateBy { it.path }
+		// A removed member's own href carries no properties (there's nothing left to describe), so
+		// unlike a normal listing there's no resourcetype to filter a stray removed folder out by —
+		// harmless here, since a folder's bare path never matches a file path we actually track.
+		val removedPaths = changes.filterIsInstance<WebDavSyncChange.Removed>().map { it.path }
+			.filter { EntityPaths.isSynced(it) }
+			.toSet()
+
+		val localPaths = privateMirror.listFiles(library.id).filter { EntityPaths.isSynced(it) }.toSet()
+		val knownFiles = database.syncFileStateDao().loadAllFiles(library.id).associateBy { it.path }
+
+		val effectiveRemote = backfillTrustedState(changedFiles, knownFiles) { it !in removedPaths }
+
+		val targetPaths = (effectiveRemote.keys + localPaths + removedPaths).sortedBy(::syncPriority)
+		for (path in targetPaths) {
+			reconcile(library, client, path, effectiveRemote[path], localPaths.contains(path), knownFiles[path])
+		}
+	}
+
+	/**
+	 * Full or [scope]d reconcile by walking the tree with PROPFIND, one directory at a time — the
+	 * fallback for whatever [tryReportSync] can't handle (an unsupported server, or any scoped sync).
+	 *
+	 * When [LibraryConnection.skipUnchangedFolders] is on (the default), a directory whose own
+	 * reported `getetag`/`getlastmodified` matches what's stored for it from last time *and* that's
+	 * never been seen to contain a subdirectory of its own is trusted unchanged without listing it —
+	 * see [isDirectoryUnchanged]. The subdirectory condition matters: a directory's own last-modified
+	 * reliably reflects a *direct* entry changing (a file added, removed, or replaced right under it)
+	 * on a typical filesystem-backed WebDAV server, but says nothing about a change further down
+	 * bubbling up to it — so this only ever trusts a directory empirically known to have nothing
+	 * further down to bubble up from. Whether a directory has subdirectories is (re-)learned every
+	 * time it's actually listed and remembered for next time via [SyncFileStateEntity.hasSubdirectories].
+	 */
+	private suspend fun walkSync(library: LibraryConfig, client: WebDavClient, scope: String?) {
+		val skipUnchangedFolders = library.connection.skipUnchangedFolders
+		val knownFiles = database.syncFileStateDao().loadAllFiles(library.id)
+			.filter { inScope(it.path, scope) }.associateBy { it.path }
+		val knownDirs = database.syncFileStateDao().loadAllDirectories(library.id)
+			.filter { inScope(it.path, scope) }.associateBy { it.path }
+
+		val remoteFiles = mutableMapOf<String, WebDavResource>()
+		val skippedFolders = mutableListOf<String>()
+		val visitedDirs = mutableMapOf<String, SyncFileStateEntity>()
+
+		// Each queue entry carries the folder's own resource (etag/lastModified) as reported by its
+		// *parent's* listing, since that's the only place a folder's own properties ever show up — a
+		// PROPFIND of the folder itself lists its children, not itself. The root has none of its own.
+		val queue = ArrayDeque<Pair<String, WebDavResource?>>().apply { add(scope.orEmpty() to null) }
+		while (queue.isNotEmpty()) {
+			val (current, ownResource) = queue.removeFirst()
+			val children = client.propfind(current, depth = 1)
+			val hasSubdirectories = children.any { it.isCollection }
+
+			if (ownResource != null) {
+				visitedDirs[current] = SyncFileStateEntity(
+					library.id, current, ownResource.etag, ownResource.lastModified,
+					localMtime = 0, isDirectory = true, hasSubdirectories = hasSubdirectories
+				)
+			}
+
+			for (child in children) {
+				if (child.isCollection) {
+					val known = knownDirs[child.path]
+					val trustedUnchanged = skipUnchangedFolders && known != null && !known.hasSubdirectories &&
+						isDirectoryUnchanged(known, child)
+					if (trustedUnchanged) skippedFolders += child.path else queue.add(child.path to child)
+				} else if (EntityPaths.isSynced(child.path)) {
+					remoteFiles[child.path] = child
+				}
+			}
+		}
+
+		val localPaths = privateMirror.listFiles(library.id).filter { EntityPaths.isSynced(it) }
+			.filter { inScope(it, scope) }.toSet()
+
+		val effectiveRemote = backfillTrustedState(remoteFiles, knownFiles) { path ->
+			skippedFolders.any { path.startsWith("$it/") }
+		}
+
+		val allPaths = (effectiveRemote.keys + localPaths + knownFiles.keys).sortedBy(::syncPriority)
+		for (path in allPaths) {
+			reconcile(library, client, path, effectiveRemote[path], localPaths.contains(path), knownFiles[path])
+		}
+
+		// Only remembered once the reconcile above has actually run against everything this walk
+		// observed: recording "this folder's up to date" any earlier would let a sync that fails
+		// partway through leave a folder wrongly marked current for next time, before its contents —
+		// possibly including real changes this very walk found — were ever actually reconciled.
+		for (dirState in visitedDirs.values) {
+			database.syncFileStateDao().upsert(dirState)
+		}
+	}
+
+	/** See [walkSync]'s directory short-circuit. Etag preferred when either side has one — exact and
+	 * content-derived where a server sends one for collections (Nextcloud does); last-modified is the
+	 * portable fallback for a plain WebDAV server that doesn't. */
+	private fun isDirectoryUnchanged(known: SyncFileStateEntity, current: WebDavResource): Boolean =
+		if (current.etag != null || known.remoteEtag != null) current.etag == known.remoteEtag
+		else current.lastModified != null && current.lastModified == known.remoteLastModified
+
+	/**
+	 * Fills in the remote side of the diff for any [knownState] path a (deliberately partial) listing
+	 * didn't cover — a `sync-collection` delta that said nothing about it, or a directory the
+	 * short-circuit above skipped listing — by trusting the last-known remote state for it rather than
+	 * treating the gap as a deletion, which is what an absent entry means for a genuinely complete
+	 * listing. [trustUnchanged] decides which gaps qualify; anything it rejects (e.g. a `sync-collection`
+	 * removal) stays absent, so [reconcile] still sees it as gone.
+	 */
+	private fun backfillTrustedState(
+		listed: Map<String, WebDavResource>,
+		knownState: Map<String, SyncFileStateEntity>,
+		trustUnchanged: (String) -> Boolean
+	): Map<String, WebDavResource> {
+		val backfilled = listed.toMutableMap()
+		for ((path, known) in knownState) {
+			if (path !in backfilled && trustUnchanged(path)) {
+				backfilled[path] = WebDavResource(
+					path = path, isCollection = false, etag = known.remoteEtag, lastModified = known.remoteLastModified, contentLength = null
+				)
+			}
+		}
+		return backfilled
 	}
 
 	/**
@@ -124,6 +301,16 @@ class SyncEngine(
 		scope == null || path == scope || path.startsWith("$scope/")
 
 	/**
+	 * Reconciliation order within a sync: shopping lists first, since they're the thing most likely
+	 * to be acted on *right now* (e.g. still standing in the aisle) — recipes and everything else
+	 * follow. This only reorders which pull/push happens first once the remote side of the diff is
+	 * already known; it doesn't reduce round trips, it just gets the higher-priority data across
+	 * before a slow or interrupted sync gets to the rest. A no-op for a single-entity scoped sync,
+	 * where the reconcile set only ever contains one entity's own files anyway.
+	 */
+	private fun syncPriority(path: String): Int = if (path.startsWith("${EntityPaths.SHOPPING_LISTS_DIR}/")) 0 else 1
+
+	/**
 	 * A SAF folder can change from outside the app, so this walks it and reindexes anything whose
 	 * mtime has moved since the last known state (or that's new/gone). There's no push/pull here —
 	 * [safMirror] is already the canonical copy, kept current by direct writes elsewhere.
@@ -132,9 +319,9 @@ class SyncEngine(
 		try {
 			val currentPaths = safMirror.listFiles(library.id).filter { EntityPaths.isSynced(it) }
 			val currentMtimes = currentPaths.associateWith { safMirror.mtime(library.id, it) }.filterValues { it != null }.mapValues { it.value!! }
-			val knownMtimes = database.syncFileStateDao().loadAll(library.id).associate { it.path to it.localMtime }
+			val knownMtimes = database.syncFileStateDao().loadAllFiles(library.id).associate { it.path to it.localMtime }
 
-			for (change in LocalFolderDiff.diff(currentMtimes, knownMtimes)) {
+			for (change in LocalFolderDiff.diff(currentMtimes, knownMtimes).sortedBy { syncPriority(it.path) }) {
 				when (change) {
 					is LocalFolderChange.Remove -> {
 						indexer.onFileRemoved(library.id, change.path)

@@ -38,17 +38,30 @@ sealed class LibraryConnection {
 	 * `WebDavFolderBrowserDialog`, kept separate from `config.baseUrl` rather than folded into it so
 	 * re-opening the editor can show/re-browse it as its own field instead of it being invisibly
 	 * baked into the URL — see [accountConfig] vs [webDavConfig].
+	 *
+	 * [skipUnchangedFolders] gates [SyncEngine.walkSync]'s directory short-circuit: trusting a folder's
+	 * own reported `getetag`/last-modified to skip listing/reconciling its contents when it hasn't
+	 * moved since the last sync. On by default; some WebDAV servers don't reliably bump a folder's
+	 * etag/mtime when a child changes, which would make this skip a real remote change — this is the
+	 * escape hatch for that.
 	 */
-	data class WebDav(val config: WebDavConfig, val rootPath: String = "") : LibraryConnection()
+	data class WebDav(val config: WebDavConfig, val rootPath: String = "", val skipUnchangedFolders: Boolean = true) : LibraryConnection()
 
 	/**
 	 * Same WebDAV transport as [WebDav] once connected — [config] is derived from the credentials
 	 * Nextcloud's Login Flow v2 hands back (see `service.nextcloud.NextcloudLoginFlow`). [serverUrl]
 	 * is kept separately from `config.baseUrl` (the derived `/remote.php/dav/files/<user>` endpoint)
 	 * so reconnecting/re-authenticating can re-run the login flow without the user re-typing it.
-	 * [rootPath] is the same account-relative subfolder concept as [WebDav.rootPath].
+	 * [rootPath] is the same account-relative subfolder concept as [WebDav.rootPath]. [skipUnchangedFolders]
+	 * is the same escape hatch as [WebDav.skipUnchangedFolders] — Nextcloud's own storage backend
+	 * bumps folder mtimes reliably, but this stays available in case a particular install doesn't.
 	 */
-	data class Nextcloud(val config: WebDavConfig, val serverUrl: String, val rootPath: String = "") : LibraryConnection()
+	data class Nextcloud(
+		val config: WebDavConfig,
+		val serverUrl: String,
+		val rootPath: String = "",
+		val skipUnchangedFolders: Boolean = true
+	) : LibraryConnection()
 
 	/** [treeUri] is a persisted-permission SAF tree URI (`ACTION_OPEN_DOCUMENT_TREE`); [displayName] is for display only. */
 	data class LocalFolder(val treeUri: String, val displayName: String) : LibraryConnection()
@@ -76,6 +89,14 @@ val LibraryConnection.accountConfig: WebDavConfig?
 		is LibraryConnection.WebDav -> config
 		is LibraryConnection.Nextcloud -> config
 		is LibraryConnection.LocalFolder -> null
+	}
+
+/** See [LibraryConnection.WebDav.skipUnchangedFolders]. Always false for [LibraryConnection.LocalFolder] — irrelevant there, there's no remote listing to skip. */
+val LibraryConnection.skipUnchangedFolders: Boolean
+	get() = when (this) {
+		is LibraryConnection.WebDav -> skipUnchangedFolders
+		is LibraryConnection.Nextcloud -> skipUnchangedFolders
+		is LibraryConnection.LocalFolder -> false
 	}
 
 private fun WebDavConfig.withRootPath(rootPath: String): WebDavConfig =
