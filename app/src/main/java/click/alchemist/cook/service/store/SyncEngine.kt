@@ -150,8 +150,9 @@ class SyncEngine(
 			return false
 		}
 
-		applyReportChanges(library, client, result.changes)
+		val error = applyReportChanges(library, client, result.changes)
 		database.syncCollectionStateDao().upsert(SyncCollectionStateEntity(library.id, result.syncToken, supported = true))
+		if (error != null) throw Exception(error)
 		return true
 	}
 
@@ -162,8 +163,12 @@ class SyncEngine(
 	 * A local-only change (a write that hasn't reached the server yet) is still caught independently,
 	 * the same way [walkSync] catches one: by comparing the local mirror's own listing/mtimes against
 	 * last-known state, regardless of what the remote delta does or doesn't mention.
+	 *
+	 * Returns the last error message encountered, or null if every path reconciled cleanly — see
+	 * [reconcileAll] for why one path's failure (e.g. a locked file) doesn't stop the rest from being
+	 * processed.
 	 */
-	private suspend fun applyReportChanges(library: LibraryConfig, client: WebDavClient, changes: List<WebDavSyncChange>) {
+	private suspend fun applyReportChanges(library: LibraryConfig, client: WebDavClient, changes: List<WebDavSyncChange>): String? {
 		val changedFiles = changes.filterIsInstance<WebDavSyncChange.Changed>().map { it.resource }
 			.filterNot { it.isCollection }
 			.filter { EntityPaths.isSynced(it.path) }
@@ -181,9 +186,7 @@ class SyncEngine(
 		val effectiveRemote = backfillTrustedState(changedFiles, knownFiles) { it !in removedPaths }
 
 		val targetPaths = (effectiveRemote.keys + localPaths + removedPaths).sortedBy(::syncPriority)
-		for (path in targetPaths) {
-			reconcile(library, client, path, effectiveRemote[path], localPaths.contains(path), knownFiles[path])
-		}
+		return reconcileAll(library, client, targetPaths, effectiveRemote, localPaths, knownFiles)
 	}
 
 	/**
@@ -247,9 +250,7 @@ class SyncEngine(
 		}
 
 		val allPaths = (effectiveRemote.keys + localPaths + knownFiles.keys).sortedBy(::syncPriority)
-		for (path in allPaths) {
-			reconcile(library, client, path, effectiveRemote[path], localPaths.contains(path), knownFiles[path])
-		}
+		val error = reconcileAll(library, client, allPaths, effectiveRemote, localPaths, knownFiles)
 
 		// Only remembered once the reconcile above has actually run against everything this walk
 		// observed: recording "this folder's up to date" any earlier would let a sync that fails
@@ -258,6 +259,37 @@ class SyncEngine(
 		for (dirState in visitedDirs.values) {
 			database.syncFileStateDao().upsert(dirState)
 		}
+
+		if (error != null) throw Exception(error)
+	}
+
+	/**
+	 * Runs [reconcile] against every one of [paths], isolating each from the others: one path's
+	 * failure (a locked file, a transient network error) is logged and remembered, but doesn't stop
+	 * the remaining paths from being reconciled — a shared library's shopping list stuck behind a
+	 * server-side lock on one file used to abort the *entire* sync for that library, leaving every
+	 * recipe and other list that happened to sort after it in [syncPriority] order never pulled down
+	 * that pass. Returns the last error message seen, or null if every path succeeded, so the caller
+	 * can still surface/report a failed sync without having sacrificed the rest of it to do so.
+	 */
+	private suspend fun reconcileAll(
+		library: LibraryConfig,
+		client: WebDavClient,
+		paths: Collection<String>,
+		remote: Map<String, WebDavResource>,
+		localPaths: Set<String>,
+		known: Map<String, SyncFileStateEntity>
+	): String? {
+		var error: String? = null
+		for (path in paths) {
+			try {
+				reconcile(library, client, path, remote[path], localPaths.contains(path), known[path])
+			} catch (e: Exception) {
+				logError(TAG, "Reconcile failed for $path in library ${library.id}", e)
+				error = e.message ?: "Sync failed"
+			}
+		}
+		return error
 	}
 
 	/** See [walkSync]'s directory short-circuit. Etag preferred when either side has one — exact and
