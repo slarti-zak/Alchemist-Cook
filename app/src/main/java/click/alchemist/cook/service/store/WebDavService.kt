@@ -50,7 +50,7 @@ class WebDavService(
 	}
 
 	/** Like [syncNow], but skipped if a full sync already ran within [minInterval] — for frequent, low-signal triggers like app resume. */
-	fun syncIfStale(minInterval: Duration = 1.minutes) {
+	fun syncIfStale(minInterval: Duration = 2.minutes) {
 		if (System.currentTimeMillis() - lastSyncAllRequestedAt < minInterval.inWholeMilliseconds) return
 		syncNow()
 	}
