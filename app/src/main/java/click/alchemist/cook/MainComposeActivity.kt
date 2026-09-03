@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,8 +42,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -58,6 +64,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import click.alchemist.cook.compose.AppTheme
+import click.alchemist.cook.compose.SyncStatusDialog
 import click.alchemist.cook.service.background.BackgroundService
 import click.alchemist.cook.service.store.SyncStatus
 import click.alchemist.cook.ui.MainViewModel
@@ -127,11 +134,7 @@ class MainComposeActivity : ComponentActivity() {
 
 @Composable
 private fun MainComposeActivityContent(syncStatus: SyncStatus, cookingBadge: Long) {
-
-	val syncError = syncStatus is SyncStatus.Error
-	val syncActive = syncStatus is SyncStatus.Syncing
-
-	MainContent(syncError, syncActive, cookingBadge) { contentPadding, navHostController ->
+	MainContent(syncStatus, cookingBadge) { contentPadding, navHostController ->
 		BoxWithConstraints(Modifier.padding(contentPadding)) {
 			SharedTransitionLayout {
 				NavHost(navHostController, startDestination = Screen.Recipe.baseRoute) {
@@ -153,12 +156,12 @@ private fun MainComposeActivityContent(syncStatus: SyncStatus, cookingBadge: Lon
 
 @Composable
 private fun MainContent(
-	syncError: Boolean,
-	syncActive: Boolean,
+	syncStatus: SyncStatus,
 	cookingBadge: Long,
 	content: @Composable (PaddingValues, NavHostController) -> Unit
 ) {
 	val navController = rememberNavController()
+	var showSyncDialog by remember { mutableStateOf(false) }
 
 	val items = listOf(
 		Screen.Recipe,
@@ -236,31 +239,46 @@ private fun MainContent(
 						}
 
 						val bottomPadding = bottomContentPadding.calculateBottomPadding()
-						if (syncError) {
-							Icon(
-								painter = painterResource(id = R.drawable.ic_alert_circle_back),
-								contentDescription = stringResource(R.string.content_description_sync_error),
-								tint = Color.White,
+						// Both the error and the syncing indicator open the same SyncStatusDialog on tap
+						// (see below) — the outer Box carries the shared padding/alignment/click handling,
+						// the inner content just draws whichever indicator applies.
+						if (syncStatus is SyncStatus.Error || syncStatus is SyncStatus.Syncing) {
+							Box(
 								modifier = Modifier
 									.padding(start = 8.dp, bottom = bottomPadding)
 									.align(Alignment.CenterStart)
-							)
-							Icon(
-								painter = painterResource(id = R.drawable.ic_alert_circle),
-								contentDescription = stringResource(R.string.content_description_sync_error),
-								tint = MaterialTheme.colorScheme.error,
-								modifier = Modifier
-									.padding(start = 8.dp, bottom = bottomPadding)
-									.align(Alignment.CenterStart)
-							)
-						} else if (syncActive) {
-							CircularProgressIndicator(
-								Modifier
-									.padding(start = 8.dp, bottom = bottomPadding)
-									.align(Alignment.CenterStart)
-									.size(20.dp),
-								strokeWidth = androidx.compose.material3.ProgressIndicatorDefaults.CircularStrokeWidth * 0.5f
-							)
+									.clip(CircleShape)
+									.clickable(
+										onClickLabel = stringResource(
+											if (syncStatus is SyncStatus.Error) R.string.content_description_sync_error
+											else R.string.content_description_sync_active
+										)
+									) { showSyncDialog = true }
+							) {
+								if (syncStatus is SyncStatus.Error) {
+									// A white backing icon behind the colored alert glyph so it stays
+									// legible over the nav bar's own background; purely decorative, so
+									// only the foreground icon carries the content description.
+									Icon(
+										painter = painterResource(id = R.drawable.ic_alert_circle_back),
+										contentDescription = null,
+										tint = Color.White
+									)
+									Icon(
+										painter = painterResource(id = R.drawable.ic_alert_circle),
+										contentDescription = stringResource(R.string.content_description_sync_error),
+										tint = MaterialTheme.colorScheme.error
+									)
+								} else {
+									val syncActiveDescription = stringResource(R.string.content_description_sync_active)
+									CircularProgressIndicator(
+										Modifier
+											.size(20.dp)
+											.semantics { contentDescription = syncActiveDescription },
+										strokeWidth = androidx.compose.material3.ProgressIndicatorDefaults.CircularStrokeWidth * 0.5f
+									)
+								}
+							}
 						}
 					}
 				}
@@ -268,6 +286,10 @@ private fun MainContent(
 		},
 		content = { contentPadding -> content(contentPadding, navController) }
 	)
+
+	if (showSyncDialog) {
+		SyncStatusDialog(syncStatus, dismiss = { showSyncDialog = false })
+	}
 }
 
 sealed class Screen(val baseRoute: String, val startingRoute: String, @StringRes val resourceId: Int, @DrawableRes val iconId: Int) {
@@ -281,7 +303,7 @@ sealed class Screen(val baseRoute: String, val startingRoute: String, @StringRes
 @Preview("Syncing")
 private fun PreviewSyncing() {
 	AppTheme {
-		MainContent(false, true, 1) { _, _ -> }
+		MainContent(SyncStatus.Syncing, 1) { _, _ -> }
 	}
 }
 
@@ -290,7 +312,7 @@ private fun PreviewSyncing() {
 @Preview("Error")
 private fun PreviewError() {
 	AppTheme {
-		MainContent(true, false, 1) { _, _ -> }
+		MainContent(SyncStatus.Error("PUT recipes/pasta/recipe.md failed: HTTP 507"), 1) { _, _ -> }
 	}
 }
 
@@ -298,7 +320,7 @@ private fun PreviewError() {
 @Preview("Syncing Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 private fun PreviewSyncingDark() {
 	AppTheme {
-		MainContent(false, true, 1) { _, _ -> }
+		MainContent(SyncStatus.Syncing, 1) { _, _ -> }
 	}
 }
 
@@ -307,6 +329,6 @@ private fun PreviewSyncingDark() {
 @Preview("Error Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 private fun PreviewErrorDark() {
 	AppTheme {
-		MainContent(true, false, 1) { _, _ -> }
+		MainContent(SyncStatus.Error("PUT recipes/pasta/recipe.md failed: HTTP 507"), 1) { _, _ -> }
 	}
 }

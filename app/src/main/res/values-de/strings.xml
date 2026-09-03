@@ -79,6 +79,9 @@
     <string name="settings_shared_libraries">Geteilte Bibliotheken</string>
     <string name="settings_sync_now">Jetzt synchronisieren</string>
     <string name="settings_sync_started_toast">Synchronisierung gestartet</string>
+    <string name="sync_status_syncing_title">Synchronisierung läuft</string>
+    <string name="sync_status_syncing_message">Deine Rezepte und Einkaufslisten werden mit deinem WebDAV/Nextcloud-Server synchronisiert. Bei großen Bibliotheken kann das einen Moment dauern.</string>
+    <string name="sync_status_error_title">Synchronisierungsfehler</string>
 
     <string name="library_add_content_description">Geteilte Bibliothek hinzufügen</string>
     <string name="library_add_dialog_title">Geteilte Bibliothek hinzufügen</string>
@@ -145,4 +148,5 @@
     <string name="content_description_navigation">Navigation</string>
     <string name="content_description_notifications">%1$d Benachrichtigungen</string>
     <string name="content_description_sync_error">Synchronisierungsfehler</string>
+    <string name="content_description_sync_active">Synchronisierung läuft</string>
 </resources>

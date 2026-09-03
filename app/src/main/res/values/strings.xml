@@ -62,6 +62,9 @@
     <string name="settings_shared_libraries">Shared Libraries</string>
     <string name="settings_sync_now">Sync Now</string>
     <string name="settings_sync_started_toast">Sync started</string>
+    <string name="sync_status_syncing_title">Syncing</string>
+    <string name="sync_status_syncing_message">Your recipes and shopping lists are being synced with your WebDAV/Nextcloud server. This may take a moment for large libraries.</string>
+    <string name="sync_status_error_title">Sync Error</string>
 
     <!-- Library / storage connection setup -->
     <string name="library_add_content_description">Add shared library</string>
@@ -173,4 +176,5 @@
     <string name="content_description_navigation">Navigation</string>
     <string name="content_description_notifications">%1$d notifications</string>
     <string name="content_description_sync_error">Sync Error</string>
+    <string name="content_description_sync_active">Sync in progress</string>
 </resources>
