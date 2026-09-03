@@ -9,11 +9,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -30,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -37,6 +46,7 @@ import click.alchemist.cook.R
 import click.alchemist.cook.compose.AppTheme
 import click.alchemist.cook.compose.BackButton
 import click.alchemist.cook.compose.CookIconButton
+import click.alchemist.cook.compose.LocalBottomChromeInsets
 import click.alchemist.cook.compose.VerticalDivider
 import click.alchemist.cook.compose.previewShoppingItems
 import click.alchemist.cook.compose.shoppinglist.detail.ShoppingListDetail
@@ -113,6 +123,11 @@ private fun ShoppingListDetailContent(
 		}
 		Scaffold(
 			modifier = modifier,
+			// This screen always sits above the app's persistent bottom NavigationBar.
+			// LocalBottomChromeInsets tracks exactly how much of that bar - and, once it's fully
+			// scrolled away, the real system navigation bar underneath - is currently showing, so the
+			// lists below can still scroll behind it while resting content (and the FAB) stay clear.
+			contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).add(LocalBottomChromeInsets.current),
 			snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
 			topBar = {
 				TopAppBar(
@@ -170,27 +185,47 @@ private fun ShoppingListDetailContent(
 					}
 				}
 			}) { paddingValues ->
+			val layoutDirection = LocalLayoutDirection.current
 			val showAddList = floatingButton == null
 			if (showAddList) {
 				Row(
 					Modifier
 						.fillMaxSize()
-						.padding(paddingValues)
+						// No bottom here - each pane below handles its own, so the list pane can
+						// actually scroll behind it rather than being hard-clipped above it.
+						.padding(
+							start = paddingValues.calculateStartPadding(layoutDirection),
+							top = paddingValues.calculateTopPadding(),
+							end = paddingValues.calculateEndPadding(layoutDirection)
+						)
 				) {
 					Box(
 						Modifier.weight(0.5f)
 					) {
-						ShoppingListDetail(items = items, onClick = onItemClick, onLongClick = { dialogOpenFor = it })
+						ShoppingListDetail(
+							items = items,
+							contentPadding = PaddingValues(bottom = paddingValues.calculateBottomPadding()),
+							onClick = onItemClick,
+							onLongClick = { dialogOpenFor = it }
+						)
 					}
 					VerticalDivider(Modifier.fillMaxHeight())
 					Box(
-						Modifier.weight(0.5f)
+						Modifier
+							.weight(0.5f)
+							.padding(bottom = paddingValues.calculateBottomPadding())
 					) {
 						ShoppingListAddIngredient(shoppingListId, snackbarHostState)
 					}
 				}
 			} else {
-				ShoppingListDetail(Modifier.padding(paddingValues), items, onItemClick, onLongClick = { dialogOpenFor = it })
+				ShoppingListDetail(
+					modifier = Modifier.fillMaxSize(),
+					items = items,
+					contentPadding = paddingValues,
+					onClick = onItemClick,
+					onLongClick = { dialogOpenFor = it }
+				)
 			}
 
 			dialogOpenFor?.let { dialogOpenForValue ->

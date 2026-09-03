@@ -1,7 +1,6 @@
 package click.alchemist.cook.ui.cooking.list
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,13 +8,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -40,11 +37,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import click.alchemist.cook.R
 import click.alchemist.cook.compose.AppTheme
 import click.alchemist.cook.compose.Header
 import click.alchemist.cook.compose.HeaderFilled
+import click.alchemist.cook.compose.LocalBottomChromeInsets
 import click.alchemist.cook.compose.RecipeMarkdown
 import click.alchemist.cook.compose.ingredient.IngredientWithAmount
 import click.alchemist.cook.compose.previewIngredients
@@ -108,14 +105,9 @@ private fun CookingListContent(
 			Modifier
 				.fillMaxSize()
 		) {
-			Box(
-				modifier = Modifier
-					.fillMaxWidth()
-					.windowInsetsTopHeight(WindowInsets.statusBars)
-					.background(MaterialTheme.colorScheme.primary)
-					.zIndex(1f)
-			)
-
+			// TopAppBar below already reserves/paints the status bar area itself via its default
+			// windowInsets, and AppTheme draws the app-wide translucent status bar scrim - no need to
+			// duplicate an (opaque) one here too.
 			CollapsingToolbarScaffold(
 				modifier = Modifier,
 				state = rememberCollapsingToolbarScaffoldState(),
@@ -168,6 +160,11 @@ private fun CookingListContent(
 		}
 
 		if (recipes.isNotEmpty()) {
+			// This screen always sits above the app's persistent bottom NavigationBar, which doesn't
+			// clip content away from itself - LocalBottomChromeInsets tracks exactly how much of it
+			// (and, once it's fully scrolled away, the real system navigation bar underneath) is
+			// currently showing, so the indicator stays clear of it instead of drawing behind it.
+			val chromeBottomPadding = LocalBottomChromeInsets.current.asPaddingValues().calculateBottomPadding()
 			HorizontalPagerIndicator(
 				pageCount = pagerState.pageCount,
 				currentPage = pagerState.currentPage,
@@ -175,7 +172,8 @@ private fun CookingListContent(
 				currentPageOffsetFraction = pagerState.currentPageOffsetFraction,
 				modifier = Modifier
 					.align(Alignment.BottomCenter)
-					.padding(16.dp),
+					.padding(16.dp)
+					.padding(bottom = chromeBottomPadding),
 			)
 		}
 	}
@@ -227,6 +225,11 @@ private fun ExtendedItem() {
 
 		HorizontalDivider()
 
+		// This screen always sits above the app's persistent bottom NavigationBar, which doesn't clip
+		// content away from itself - LocalBottomChromeInsets tracks exactly how much of it (and, once
+		// it's fully scrolled away, the real system navigation bar underneath) is currently showing,
+		// on top of the usual bit of breathing room past the last item.
+		val chromeBottomPadding = LocalBottomChromeInsets.current.asPaddingValues().calculateBottomPadding()
 		RecipeExtendedInstructions(
 			graphModel = extendedItem.graph,
 			modifier = Modifier
@@ -234,7 +237,7 @@ private fun ExtendedItem() {
 			onFinished = { scope.launch { viewModel.onCookingItemFinished(it) } },
 			onTimerToggle = { scope.launch { viewModel.onCookingItemTimer(it) } },
 			onAddMinute = viewModel::onAddMinute,
-			contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, 30.dp)
+			contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 30.dp + chromeBottomPadding)
 		)
 	}
 }
@@ -269,12 +272,17 @@ private fun RecipeItem(
 ) {
 	val recipe = recipeItem.recipe
 	val scrollState = rememberScrollState()
+	// This screen always sits above the app's persistent bottom NavigationBar, which doesn't clip
+	// content away from itself - LocalBottomChromeInsets tracks exactly how much of it (and, once
+	// it's fully scrolled away, the real system navigation bar underneath) is currently showing, on
+	// top of the usual bit of breathing room past the bottom of the card.
+	val chromeBottomPadding = LocalBottomChromeInsets.current.asPaddingValues().calculateBottomPadding()
 
 	BoxWithConstraints(
 		Modifier
 			.fillMaxSize()
 			.verticalScroll(scrollState)
-			.padding(top = 8.dp, bottom = 30.dp, start = 8.dp, end = 8.dp)
+			.padding(top = 8.dp, bottom = 30.dp + chromeBottomPadding, start = 8.dp, end = 8.dp)
 	) {
 		Card {
 			val isWide = this@BoxWithConstraints.maxWidth > 400.dp

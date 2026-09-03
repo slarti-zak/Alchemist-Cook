@@ -10,12 +10,17 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -65,6 +70,7 @@ import click.alchemist.cook.compose.AppTheme
 import click.alchemist.cook.compose.BackButton
 import click.alchemist.cook.compose.CookIconButton
 import click.alchemist.cook.compose.HeaderFilled
+import click.alchemist.cook.compose.LocalBottomChromeInsets
 import click.alchemist.cook.compose.previewIngredients
 import click.alchemist.cook.compose.previewTimers
 import click.alchemist.cook.compose.recipe.FloatingCookingButton
@@ -215,6 +221,10 @@ private fun RecipeDetailContent(
 	}
 
 	Scaffold(
+		// This screen always sits above the app's persistent bottom NavigationBar.
+		// LocalBottomChromeInsets tracks exactly how much of that bar - and, once it's fully scrolled
+		// away, the real system navigation bar underneath - is currently showing.
+		contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).add(LocalBottomChromeInsets.current),
 		topBar = {
 			TopAppBar(
 				title = {

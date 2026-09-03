@@ -3,7 +3,6 @@ package click.alchemist.cook.ui.settings
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -54,7 +53,7 @@ fun LibraryManagementScreen(
 			}
 		}
 	) { paddingValues ->
-		LazyColumn(Modifier.padding(paddingValues)) {
+		LazyColumn(contentPadding = paddingValues) {
 			items(libraries, key = { it.id }) { library ->
 				ListItem(
 					headlineContent = { Text(library.label) },

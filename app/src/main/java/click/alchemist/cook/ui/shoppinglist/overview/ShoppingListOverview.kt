@@ -13,9 +13,16 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -44,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -51,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import click.alchemist.cook.R
 import click.alchemist.cook.compose.AppTheme
+import click.alchemist.cook.compose.LocalBottomChromeInsets
 import click.alchemist.cook.compose.SwipeDeleteBackground
 import click.alchemist.cook.model.ShoppingList
 import click.alchemist.cook.viewmodel.ShoppingListModel
@@ -146,6 +155,12 @@ private fun ShoppingListOverviewContent(
 	with(sharedTransitionScope) {
 		Scaffold(modifier,
 			containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+			// This screen always sits above the app's persistent bottom NavigationBar (it's a
+			// top-level tab). LocalBottomChromeInsets tracks exactly how much of that bar - and, once
+			// it's fully scrolled away, the real system navigation bar underneath - is currently
+			// showing, so the list below can still scroll behind it while resting content (and the
+			// FAB) stay clear.
+			contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).add(LocalBottomChromeInsets.current),
 			snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
 			floatingActionButton = {
 				FloatingActionButton(
@@ -161,11 +176,17 @@ private fun ShoppingListOverviewContent(
 			}
 		)
 		{ paddingValues ->
+			// Merged into contentPadding, not applied as Modifier.padding() on the list itself: that
+			// would clip the list from ever scrolling behind the bars at all, defeating edge-to-edge.
+			val layoutDirection = LocalLayoutDirection.current
 			LazyColumn(
-				Modifier
-					.fillMaxSize()
-					.padding(paddingValues),
-				contentPadding = PaddingValues(8.dp),
+				Modifier.fillMaxSize(),
+				contentPadding = PaddingValues(
+					start = 8.dp + paddingValues.calculateStartPadding(layoutDirection),
+					top = 8.dp + paddingValues.calculateTopPadding(),
+					end = 8.dp + paddingValues.calculateEndPadding(layoutDirection),
+					bottom = 8.dp + paddingValues.calculateBottomPadding()
+				),
 				verticalArrangement = Arrangement.spacedBy(8.dp)
 			) {
 				items(items = shoppingLists, key = { it.shoppingList.id }, itemContent = { entry ->

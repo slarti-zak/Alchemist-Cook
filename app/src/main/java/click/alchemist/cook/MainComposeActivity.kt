@@ -2,6 +2,7 @@ package click.alchemist.cook
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -23,11 +24,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
@@ -40,20 +43,32 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -64,6 +79,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import click.alchemist.cook.compose.AppTheme
+import click.alchemist.cook.compose.LocalBottomChromeInsets
 import click.alchemist.cook.compose.SyncStatusDialog
 import click.alchemist.cook.service.background.BackgroundService
 import click.alchemist.cook.service.store.SyncStatus
@@ -78,6 +94,23 @@ import click.alchemist.cook.ui.shoppinglist.ShoppingScreen
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import kotlin.math.roundToInt
+
+
+/**
+ * Hoisted above [AppTheme] (see [MainComposeActivity.onCreate]) so its app-wide translucent
+ * navigation-bar protection scrim can fade in exactly as the bottom [NavigationBar] - owned deep
+ * inside [MainContent] - scrolls away, rather than sitting over it at a constant strength regardless
+ * of whether it's actually needed there yet.
+ */
+@Stable
+private class BottomBarCollapseState {
+	var heightPx by mutableFloatStateOf(0f)
+	var offsetPx by mutableFloatStateOf(0f)
+
+	/** 0f: bar fully visible. 1f: bar fully collapsed/off-screen. */
+	val collapseFraction: Float get() = if (heightPx > 0f) (offsetPx / heightPx).coerceIn(0f, 1f) else 0f
+}
 
 
 class MainComposeActivity : ComponentActivity() {
@@ -90,8 +123,11 @@ class MainComposeActivity : ComponentActivity() {
 
 
 	override fun onCreate(savedInstanceState: Bundle?) {
+		// `auto` (rather than a fixed `light`/`dark`) so the icon style enableEdgeToEdge applies at
+		// startup already matches day/night; AppTheme's SideEffect keeps it in sync with the app's own
+		// dark/light state on every recomposition after that.
 		enableEdgeToEdge(
-			statusBarStyle = SystemBarStyle.light(
+			statusBarStyle = SystemBarStyle.auto(
 				android.graphics.Color.TRANSPARENT,
 				android.graphics.Color.TRANSPARENT
 			)
@@ -99,7 +135,12 @@ class MainComposeActivity : ComponentActivity() {
 
 		super.onCreate(savedInstanceState)
 
-		//WindowCompat.setDecorFitsSystemWindows(window, false)
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+			// enableEdgeToEdge() enforces a translucent scrim behind the three-button nav bar by
+			// default; our own NavigationBar already draws an opaque, edge-to-edge background there,
+			// so the system scrim would just double up on top of it.
+			window.isNavigationBarContrastEnforced = false
+		}
 
 		backgroundService.startSyncWorker()
 
@@ -112,12 +153,19 @@ class MainComposeActivity : ComponentActivity() {
 		}
 
 		setContent {
-			AppTheme {
-				Box(Modifier.safeDrawingPadding()) {
+			val bottomBarCollapseState = remember { BottomBarCollapseState() }
+
+			AppTheme(bottomBarCollapseFraction = bottomBarCollapseState.collapseFraction) {
+				// Only the IME is consumed here, globally - no screen applies its own imePadding().
+				// Status/navigation bar insets are deliberately *not* consumed at this root level:
+				// each screen owns its own edge-to-edge handling (its Scaffold/TopAppBar, or the
+				// bottom NavigationBar below), so bar backgrounds and translucency actually reach the
+				// true screen edges instead of being padded away from them.
+				Box(Modifier.imePadding()) {
 					val syncStatus by viewModel.syncStatus.collectAsState()
 					val cookingBadge by viewModel.cookingCount.collectAsState(0L)
 
-					MainComposeActivityContent(syncStatus, cookingBadge)
+					MainComposeActivityContent(syncStatus, cookingBadge, bottomBarCollapseState)
 				}
 			}
 		}
@@ -133,8 +181,8 @@ class MainComposeActivity : ComponentActivity() {
 
 
 @Composable
-private fun MainComposeActivityContent(syncStatus: SyncStatus, cookingBadge: Long) {
-	MainContent(syncStatus, cookingBadge) { contentPadding, navHostController ->
+private fun MainComposeActivityContent(syncStatus: SyncStatus, cookingBadge: Long, bottomBarCollapseState: BottomBarCollapseState) {
+	MainContent(syncStatus, cookingBadge, bottomBarCollapseState) { contentPadding, navHostController ->
 		BoxWithConstraints(Modifier.padding(contentPadding)) {
 			SharedTransitionLayout {
 				NavHost(navHostController, startDestination = Screen.Recipe.baseRoute) {
@@ -158,6 +206,7 @@ private fun MainComposeActivityContent(syncStatus: SyncStatus, cookingBadge: Lon
 private fun MainContent(
 	syncStatus: SyncStatus,
 	cookingBadge: Long,
+	bottomBarCollapseState: BottomBarCollapseState = remember { BottomBarCollapseState() },
 	content: @Composable (PaddingValues, NavHostController) -> Unit
 ) {
 	val navController = rememberNavController()
@@ -169,11 +218,41 @@ private fun MainContent(
 		Screen.Shopping,
 	)
 
-	Scaffold(
-		bottomBar = {
-			val navBackStackEntry by navController.currentBackStackEntryAsState()
-			val currentRoute = navBackStackEntry?.destination?.route
+	val navBackStackEntry by navController.currentBackStackEntryAsState()
+	val currentRoute = navBackStackEntry?.destination?.route
 
+	// Drives the "collapse on scroll" behaviour below: 0f is fully visible, heightPx is fully
+	// hidden below the screen edge. Scroll deltas bubbling up from whichever screen is active are
+	// observed (not consumed - the bar's own reserved content padding never changes) and translate
+	// the bar directly, mirroring RecipeDetail's header-collapse nested scroll connection.
+	//
+	// Driven from onPostScroll's *consumed* delta, not onPreScroll's raw available one: a drag
+	// gesture over a scrollable still reaches onPreScroll even when that scrollable has no range to
+	// move (its content already fits the screen) - reacting there would collapse the bar for
+	// content that never actually scrolls. `consumed` is only non-zero once the list itself has
+	// actually moved, which is the right signal to also start hiding the bar.
+	val bottomBarNestedScrollConnection = remember {
+		object : NestedScrollConnection {
+			override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+				if (bottomBarCollapseState.heightPx <= 0f || consumed.y == 0f) return Offset.Zero
+				bottomBarCollapseState.offsetPx =
+					(bottomBarCollapseState.offsetPx - consumed.y).coerceIn(0f, bottomBarCollapseState.heightPx)
+				return Offset.Zero
+			}
+		}
+	}
+
+	// Reappear whenever the user switches tabs, rather than staying hidden from wherever the
+	// previous tab's scroll position left it.
+	LaunchedEffect(currentRoute) { bottomBarCollapseState.offsetPx = 0f }
+
+	Scaffold(
+		modifier = Modifier.nestedScroll(bottomBarNestedScrollConnection),
+		// Each screen's own Scaffold/TopAppBar already handles the status bar; this outer Scaffold
+		// should only ever reserve space for the bottom NavigationBar it owns, not double up on
+		// system-bar insets the bar already accounts for internally.
+		contentWindowInsets = WindowInsets(0, 0, 0, 0),
+		bottomBar = {
 			// Settings is a separate flow, not one of the bottom-nav tabs — don't offer to switch
 			// tabs (or show the sync indicator) while inside it. Animated rather than just cut, since
 			// the rest of the UI (via SharedTransitionLayout) transitions smoothly too.
@@ -183,8 +262,12 @@ private fun MainContent(
 				exit = fadeOut() + slideOutVertically(targetOffsetY = { it })
 			) {
 				val bottomContentPadding = WindowInsets.navigationBars.asPaddingValues()
+				// No manual navigationBarsPadding() here: NavigationBar already manages its own
+				// safe area, so adding one on top would double the bottom inset.
 				NavigationBar(
-					Modifier.navigationBarsPadding()
+					Modifier
+						.onSizeChanged { bottomBarCollapseState.heightPx = it.height.toFloat() }
+						.offset { IntOffset(0, bottomBarCollapseState.offsetPx.roundToInt()) }
 				) {
 					Box(Modifier.height(IntrinsicSize.Min)) {
 						Row {
@@ -284,7 +367,42 @@ private fun MainContent(
 				}
 			}
 		},
-		content = { contentPadding -> content(contentPadding, navController) }
+		content = { scaffoldPadding ->
+			val density = LocalDensity.current
+			val layoutDirection = LocalLayoutDirection.current
+			// The bar's own item row can fully scroll away, but the real system navigation bar
+			// underneath it can't - it's always there regardless of our bar's scroll offset, so
+			// content (and anything anchored to this bottom padding, like a FAB) must never be
+			// allowed to shrink past it or it'll render half-hidden behind system UI.
+			val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+			// Capped at Scaffold's own bottom padding so this can't reserve *more* than the bar
+			// actually occupies right now - covers the Settings AnimatedVisibility fully hiding the
+			// bar (its measured height there is 0, regardless of our own heightPx/offsetPx
+			// bookkeeping, which only tracks the scroll-collapse, not that separate show/hide); in
+			// that case the floor above is moot too, since those screens reserve the system inset
+			// themselves.
+			val revealedBottomPadding = with(density) {
+				(bottomBarCollapseState.heightPx - bottomBarCollapseState.offsetPx).coerceAtLeast(0f).toDp()
+			}
+				.coerceAtLeast(systemNavBarInset)
+				.coerceAtMost(scaffoldPadding.calculateBottomPadding())
+
+			// No bottom component here, and it's handed to screens as LocalBottomChromeInsets rather
+			// than a hard Modifier.padding(): clipping the shared canvas to it here would stop every
+			// screen's own content from ever being able to scroll behind the bar at all, defeating
+			// edge-to-edge. Each screen instead folds LocalBottomChromeInsets into its own Scaffold's
+			// contentWindowInsets and its scrollable content's contentPadding, so resting content
+			// still clears the bar but scrolling content can pass underneath it.
+			val contentPadding = PaddingValues(
+				start = scaffoldPadding.calculateStartPadding(layoutDirection),
+				top = scaffoldPadding.calculateTopPadding(),
+				end = scaffoldPadding.calculateEndPadding(layoutDirection)
+			)
+			val bottomChromeInsets = WindowInsets(bottom = with(density) { revealedBottomPadding.roundToPx() })
+			CompositionLocalProvider(LocalBottomChromeInsets provides bottomChromeInsets) {
+				content(contentPadding, navController)
+			}
+		}
 	)
 
 	if (showSyncDialog) {

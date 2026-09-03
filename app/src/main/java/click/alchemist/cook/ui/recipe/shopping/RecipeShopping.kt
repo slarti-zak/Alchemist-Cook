@@ -2,8 +2,15 @@ package click.alchemist.cook.ui.recipe.shopping
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Scaffold
@@ -14,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -23,6 +31,7 @@ import click.alchemist.cook.compose.BackButton
 import click.alchemist.cook.compose.CookIconButton
 import click.alchemist.cook.compose.Header
 import click.alchemist.cook.compose.ListDropdownMenu
+import click.alchemist.cook.compose.LocalBottomChromeInsets
 import click.alchemist.cook.model.Ingredient
 import click.alchemist.cook.model.IngredientCategory
 import click.alchemist.cook.model.ShoppingList
@@ -68,28 +77,42 @@ fun RecipeShoppingContent(
 	onShoppingListSelected: (ShoppingListModel?) -> Unit = {},
 	onItemClick: (RecipeShoppingIngredient) -> Unit = {},
 ) {
-	Scaffold(topBar = {
-		TopAppBar(
-			title = {
-				ListDropdownMenu(
-					selected = selectedShoppingList,
-					items = shoppingLists,
-					Modifier.fillMaxWidth(),
-					onShoppingListSelected
-				) {
-					Text(it?.shoppingList?.name ?: "none")
+	Scaffold(
+		// This screen always sits above the app's persistent bottom NavigationBar.
+		// LocalBottomChromeInsets tracks exactly how much of that bar - and, once it's fully scrolled
+		// away, the real system navigation bar underneath - is currently showing, so the list below
+		// can still scroll behind it while resting content stays clear.
+		contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).add(LocalBottomChromeInsets.current),
+		topBar = {
+			TopAppBar(
+				title = {
+					ListDropdownMenu(
+						selected = selectedShoppingList,
+						items = shoppingLists,
+						Modifier.fillMaxWidth(),
+						onShoppingListSelected
+					) {
+						Text(it?.shoppingList?.name ?: "none")
+					}
+				},
+				navigationIcon = { BackButton(onBackClick) },
+				actions = {
+					CookIconButton(onClick = floatingButtonClick, iconResource = R.drawable.ic_check, contentDescription = stringResource(R.string.general_accept))
 				}
-			},
-			navigationIcon = { BackButton(onBackClick) },
-			actions = {
-				CookIconButton(onClick = floatingButtonClick, iconResource = R.drawable.ic_check, contentDescription = stringResource(R.string.general_accept))
-			}
-		)
-	}) { paddingValues ->
+			)
+		}) { paddingValues ->
 		if (ingredients == null) return@Scaffold
+		// Merged into contentPadding, not applied as Modifier.padding() on the list itself: that
+		// would clip it from ever scrolling behind the bars at all, defeating edge-to-edge.
+		val layoutDirection = LocalLayoutDirection.current
 		LazyColumn(
-			Modifier.padding(paddingValues),
-			contentPadding = PaddingValues(8.dp),
+			Modifier.fillMaxSize(),
+			contentPadding = PaddingValues(
+				start = 8.dp + paddingValues.calculateStartPadding(layoutDirection),
+				top = 8.dp + paddingValues.calculateTopPadding(),
+				end = 8.dp + paddingValues.calculateEndPadding(layoutDirection),
+				bottom = 8.dp + paddingValues.calculateBottomPadding()
+			),
 			verticalArrangement = Arrangement.spacedBy(8.dp),
 			content = {
 				items(ingredients, key = { it.id }) {

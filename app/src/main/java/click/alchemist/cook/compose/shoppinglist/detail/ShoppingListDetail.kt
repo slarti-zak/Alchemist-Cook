@@ -1,6 +1,7 @@
 package click.alchemist.cook.compose.shoppinglist.detail
 
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Surface
@@ -21,10 +22,13 @@ import click.alchemist.cook.model.ShoppingListItem
 fun ShoppingListDetail(
 	modifier: Modifier = Modifier,
 	items: List<ShoppingListItem>,
+	// Exposed as contentPadding, not left to the caller to apply as Modifier.padding(): that would
+	// clip the list from ever scrolling behind the system/app bars its container reaches under.
+	contentPadding: PaddingValues = PaddingValues(),
 	onClick: (ShoppingListItem) -> Unit = { },
 	onLongClick: (ShoppingListItem) -> Unit = { }
 ) {
-	LazyColumn(modifier = modifier) {
+	LazyColumn(modifier = modifier, contentPadding = contentPadding) {
 		items(
 			items = items,
 			key = { if (it.ingredient.unitCategory == IngredientCategory.HEADER) it.finished else it.id },

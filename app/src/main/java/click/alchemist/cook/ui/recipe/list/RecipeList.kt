@@ -11,7 +11,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -40,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import click.alchemist.cook.R
 import click.alchemist.cook.compose.AppTheme
 import click.alchemist.cook.compose.CookIconButton
+import click.alchemist.cook.compose.LocalBottomChromeInsets
 import click.alchemist.cook.compose.recipe.detail.RecipeListItem
 import click.alchemist.cook.model.Recipe
 import kotlinx.coroutines.launch
@@ -94,7 +98,12 @@ fun RecipeListContent(
 	)
 
 	Scaffold(
-		contentWindowInsets = WindowInsets.systemBarsIgnoringVisibility,
+		// This screen always sits above the app's persistent bottom NavigationBar (it's a top-level
+		// tab). LocalBottomChromeInsets tracks exactly how much of that bar - and, once it's fully
+		// scrolled away, the real system navigation bar underneath - is currently showing, so the
+		// grid below can still scroll behind it while resting content (and the FAB) stay clear.
+		contentWindowInsets = WindowInsets.systemBarsIgnoringVisibility.exclude(WindowInsets.navigationBars)
+			.add(LocalBottomChromeInsets.current),
 		floatingActionButton = {
 			with(sharedTransitionScope) {
 				FloatingActionButton(
