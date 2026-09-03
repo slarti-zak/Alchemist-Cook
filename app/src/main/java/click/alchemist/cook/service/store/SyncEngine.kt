@@ -9,11 +9,16 @@ import click.alchemist.cook.service.webdav.WebDavClient
 import click.alchemist.cook.service.webdav.WebDavException
 import click.alchemist.cook.service.webdav.WebDavResource
 import click.alchemist.cook.service.webdav.WebDavSyncChange
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 
 sealed class SyncStatus {
@@ -43,7 +48,16 @@ class SyncEngine(
 	private val safMirror: LocalMirror,
 	private val database: AppDatabase,
 	private val indexer: FileIndexer,
-	private val clientFactory: (LibraryConfig) -> WebDavClient = { WebDavClient(requireNotNull(it.connection.webDavConfig)) }
+	private val clientFactory: (LibraryConfig) -> WebDavClient = { WebDavClient(requireNotNull(it.connection.webDavConfig)) },
+	/**
+	 * Upper bound on concurrent network round trips, both across libraries in [syncAll] and across
+	 * files/folders within a single library's [reconcileAll] — the two places sync work is naturally
+	 * parallel (different libraries, and different recipes/shopping lists within one library, share no
+	 * mutable state). Kept modest rather than unbounded: a shared Nextcloud instance can rate-limit or
+	 * lock-contend under a flood of simultaneous requests, so this trades some throughput for being a
+	 * polite client.
+	 */
+	private val parallelism: Int = DEFAULT_PARALLELISM
 ) {
 	private val _status = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
 	val status: StateFlow<SyncStatus> = _status.asStateFlow()
@@ -59,15 +73,23 @@ class SyncEngine(
 
 	private fun lockFor(libraryId: String): Mutex = libraryLocks.getOrPut(libraryId) { Mutex() }
 
-	/** Syncs every library, never throwing. Returns true iff all of them synced without error. */
-	suspend fun syncAll(libraries: List<LibraryConfig>): Boolean {
+	/**
+	 * Syncs every library, never throwing. Returns true iff all of them synced without error.
+	 *
+	 * Libraries are independent — each takes its own [lockFor] lock and touches its own slice of
+	 * [database]/mirrors — so they're synced concurrently, up to [parallelism] at a time, rather than
+	 * one after another. If more than one library fails, [SyncStatus.Error] surfaces whichever comes
+	 * last in [libraries], same as the old sequential loop did; it's a status hint, not an aggregate.
+	 */
+	suspend fun syncAll(libraries: List<LibraryConfig>): Boolean = coroutineScope {
 		_status.value = SyncStatus.Syncing
-		var error: String? = null
-		for (library in libraries) {
-			error = syncLibrary(library, scope = null) ?: error
-		}
+		val semaphore = Semaphore(parallelism)
+		val error = libraries
+			.map { library -> async { semaphore.withPermit { syncLibrary(library, scope = null) } } }
+			.awaitAll()
+			.lastOrNull { it != null }
 		_status.value = if (error == null) SyncStatus.Idle else SyncStatus.Error(error)
-		return error == null
+		error == null
 	}
 
 	/**
@@ -271,6 +293,13 @@ class SyncEngine(
 	 * recipe and other list that happened to sort after it in [syncPriority] order never pulled down
 	 * that pass. Returns the last error message seen, or null if every path succeeded, so the caller
 	 * can still surface/report a failed sync without having sacrificed the rest of it to do so.
+	 *
+	 * Different paths (a recipe's files, a shopping list's files, an unrelated image) share no mutable
+	 * state with each other — only their own row in [database]'s sync-state tables — so they're
+	 * reconciled concurrently, up to [parallelism] at a time, instead of one at a time. [syncPriority]'s
+	 * ordering of [paths] still determines *submission* order (shopping lists still start first), but
+	 * with more than one worker it's no longer a strict "every shopping list finishes before the first
+	 * recipe starts" guarantee.
 	 */
 	private suspend fun reconcileAll(
 		library: LibraryConfig,
@@ -279,17 +308,21 @@ class SyncEngine(
 		remote: Map<String, WebDavResource>,
 		localPaths: Set<String>,
 		known: Map<String, SyncFileStateEntity>
-	): String? {
-		var error: String? = null
-		for (path in paths) {
-			try {
-				reconcile(library, client, path, remote[path], localPaths.contains(path), known[path])
-			} catch (e: Exception) {
-				logError(TAG, "Reconcile failed for $path in library ${library.id}", e)
-				error = e.message ?: "Sync failed"
+	): String? = coroutineScope {
+		val semaphore = Semaphore(parallelism)
+		paths.map { path ->
+			async {
+				semaphore.withPermit {
+					try {
+						reconcile(library, client, path, remote[path], localPaths.contains(path), known[path])
+						null
+					} catch (e: Exception) {
+						logError(TAG, "Reconcile failed for $path in library ${library.id}", e)
+						e.message ?: "Sync failed"
+					}
+				}
 			}
-		}
-		return error
+		}.awaitAll().lastOrNull { it != null }
 	}
 
 	/** See [walkSync]'s directory short-circuit. Etag preferred when either side has one — exact and
@@ -499,5 +532,8 @@ class SyncEngine(
 
 	companion object {
 		private const val TAG = "SyncEngine"
+
+		/** See [parallelism]. */
+		private const val DEFAULT_PARALLELISM = 4
 	}
 }
