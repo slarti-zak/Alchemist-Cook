@@ -8,12 +8,13 @@ plugins {
     id 'com.google.android.libraries.mapsplatform.secrets-gradle-plugin'
 
     // https://github.com/ben-manes/gradle-versions-plugin
-    id "io.github.ben-manes.versions" version "0.61.0"
+    id "io.github.ben-manes.versions" version "0.67.0"
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 android {
     compileSdk 37
+    compileSdkMinor = 2
 //    buildToolsVersion "30.0.3"
     defaultConfig {
         applicationId "click.alchemist.cook"
@@ -105,9 +106,9 @@ tasks.withType(KotlinCompile).configureEach {
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
-    implementation 'androidx.core:core-ktx:1.19.0'
+    implementation 'androidx.core:core-ktx:1.20.0'
     implementation 'androidx.preference:preference-ktx:1.2.1'
-    implementation 'androidx.work:work-runtime:2.11.2'
+    implementation 'androidx.work:work-runtime:2.12.0'
 
     implementation "androidx.compose.runtime:runtime:$compose_version"
     implementation "androidx.compose.ui:ui:$compose_version"
@@ -117,16 +118,16 @@ dependencies {
     implementation "androidx.compose.foundation:foundation-layout:$compose_version"
     implementation "androidx.compose.material:material-icons-core:$compose_version"
 
-    implementation 'androidx.compose.material3:material3-android:1.4.0'
+    implementation 'androidx.compose.material3:material3-android:1.5.0'
 
-    implementation "androidx.navigation:navigation-compose:2.10.0"
+    implementation "androidx.navigation:navigation-compose:2.10.2"
 
-    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.activity:activity-compose:1.13.1'
     implementation 'androidx.lifecycle:lifecycle-extensions:2.2.0'
-    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1'
 
     // WebDAV sync
-    implementation 'com.squareup.okhttp3:okhttp:5.5.0'
+    implementation 'com.squareup.okhttp3:okhttp:5.5.1'
 
     // Local-folder libraries (Storage Access Framework)
     implementation 'androidx.documentfile:documentfile:1.1.0'
@@ -135,14 +136,14 @@ dependencies {
     implementation 'androidx.browser:browser:1.10.0'
 
     // Local index for the WebDAV file store
-    def room_version = '2.8.4'
+    def room_version = '2.8.5'
     implementation "androidx.room:room-runtime:$room_version"
     implementation "androidx.room:room-ktx:$room_version"
     ksp "androidx.room:room-compiler:$room_version"
 
     // Markdown rendering (recipe instructions) - https://github.com/mikepenz/multiplatform-markdown-renderer
-    implementation 'com.mikepenz:multiplatform-markdown-renderer:0.45.0'
-    implementation 'com.mikepenz:multiplatform-markdown-renderer-m3:0.45.0'
+    implementation 'com.mikepenz:multiplatform-markdown-renderer:0.47.0'
+    implementation 'com.mikepenz:multiplatform-markdown-renderer-m3:0.47.0'
 
     // https://github.com/Calvin-LL/Reorderable/
     implementation 'sh.calvin.reorderable:reorderable:3.1.0'
@@ -154,8 +155,8 @@ dependencies {
     implementation "io.insert-koin:koin-androidx-workmanager:$koin_version"
 
     // Recipe/state file (de)serialization
-    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.22.2'
-    implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.22.2'
+    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.23.1'
+    implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1'
 
     // https://github.com/coil-kt/coil
     implementation 'io.coil-kt:coil-compose:2.7.0'
@@ -168,7 +169,7 @@ dependencies {
 //    implementation 'com.vladsch.flexmark:flexmark-html-parser:0.50.50'
 
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.0'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.1'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0'
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.7.0'
