@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -62,6 +64,8 @@ fun LazyListScope.recipeDetailIngredientListContent(
 				value = servings.toString(),
 				textStyle = TextStyle.Default.copy(color = MaterialTheme.colorScheme.onSurface),
 				onValueChange = { onServingChanged(it.toIntOrNull() ?: return@SimpleTextField) },
+				keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+				selectAllOnFocus = true,
 				modifier = Modifier
 					.widthIn(min = 60.dp)
 					.padding(vertical = 8.dp)
