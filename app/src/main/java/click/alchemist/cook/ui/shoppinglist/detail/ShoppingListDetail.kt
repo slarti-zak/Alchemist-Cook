@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -127,7 +128,7 @@ private fun ShoppingListDetailContent(
 			// LocalBottomChromeInsets tracks exactly how much of that bar - and, once it's fully
 			// scrolled away, the real system navigation bar underneath - is currently showing, so the
 			// lists below can still scroll behind it while resting content (and the FAB) stay clear.
-			contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).add(LocalBottomChromeInsets.current),
+			contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).exclude(WindowInsets.ime).add(LocalBottomChromeInsets.current),
 			snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
 			topBar = {
 				TopAppBar(

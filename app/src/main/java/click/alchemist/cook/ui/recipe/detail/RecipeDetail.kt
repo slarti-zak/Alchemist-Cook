@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -224,7 +225,7 @@ private fun RecipeDetailContent(
 		// This screen always sits above the app's persistent bottom NavigationBar.
 		// LocalBottomChromeInsets tracks exactly how much of that bar - and, once it's fully scrolled
 		// away, the real system navigation bar underneath - is currently showing.
-		contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).add(LocalBottomChromeInsets.current),
+		contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).exclude(WindowInsets.ime).add(LocalBottomChromeInsets.current),
 		topBar = {
 			TopAppBar(
 				title = {

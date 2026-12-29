@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
@@ -82,7 +83,7 @@ fun RecipeShoppingContent(
 		// LocalBottomChromeInsets tracks exactly how much of that bar - and, once it's fully scrolled
 		// away, the real system navigation bar underneath - is currently showing, so the list below
 		// can still scroll behind it while resting content stays clear.
-		contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).add(LocalBottomChromeInsets.current),
+		contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).exclude(WindowInsets.ime).add(LocalBottomChromeInsets.current),
 		topBar = {
 			TopAppBar(
 				title = {

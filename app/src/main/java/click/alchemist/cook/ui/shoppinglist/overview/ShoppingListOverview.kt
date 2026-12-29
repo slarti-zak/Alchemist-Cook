@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -160,7 +161,7 @@ private fun ShoppingListOverviewContent(
 			// it's fully scrolled away, the real system navigation bar underneath - is currently
 			// showing, so the list below can still scroll behind it while resting content (and the
 			// FAB) stay clear.
-			contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).add(LocalBottomChromeInsets.current),
+			contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.navigationBars).exclude(WindowInsets.ime).add(LocalBottomChromeInsets.current),
 			snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
 			floatingActionButton = {
 				FloatingActionButton(
