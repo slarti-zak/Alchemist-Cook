@@ -36,10 +36,6 @@ jobs:
       - name: Setup local.properties
         run: echo versionCode="${{ github.run_number }}" >> ./local.properties
 
-      # compileSdk 37.2 must be present in the SDK for the build
-      - name: Install Android SDK platform 37.2
-        run: sdkmanager "platforms;android-37.2"
-
       # Build
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
